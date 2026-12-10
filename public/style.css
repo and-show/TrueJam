@@ -113,7 +113,9 @@ label .field { margin-top: 6px; color: var(--text); font-size: 15px; }
   font-size: 13px; color: var(--muted);
 }
 .roominfo b { color: var(--text); font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
-.users { display: flex; align-items: center; margin-left: auto; padding-left: 8px; }
+.users-wrap { position: relative; margin-left: auto; }
+.users { display: flex; align-items: center; padding-left: 8px; cursor: pointer; border-radius: 999px; }
+.users:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .avatar {
   width: 34px; height: 34px; border-radius: 50%;
   display: grid; place-items: center;
@@ -298,6 +300,45 @@ body.is-dragging { user-select: none; cursor: grabbing; }
   font-weight: 700; padding: 2px 4px; text-transform: uppercase; font-size: 13px; letter-spacing: .3px;
 }
 
+/* ---------- status de cada pessoa ---------- */
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #9b9bb2; }
+.dot[data-s="ok"] { background: #34d399; }
+.dot[data-s="wait"] { background: #fbbf24; }
+.dot[data-s="warn"] { background: #fb923c; }
+.dot[data-s="off"] { background: #f87171; }
+.dot[data-s="muted"] { background: #6c6c84; }
+.avatar { position: relative; }
+.avatar .dot { position: absolute; right: -3px; bottom: -3px; width: 11px; height: 11px; border: 2px solid var(--bg); }
+.users-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 12;
+  width: max-content; min-width: 240px; max-width: min(330px, calc(100vw - 24px));
+  max-height: 60vh; overflow-y: auto;
+  background: #1a1a24; border: 1px solid var(--line); border-radius: 14px;
+  padding: 8px; box-shadow: 0 16px 40px rgba(0,0,0,.55);
+  animation: popIn .15s ease-out;
+}
+@keyframes popIn { from { transform: translateY(-6px); opacity: 0; } }
+.users-pop .head { font-size: 12.5px; color: var(--muted); padding: 4px 8px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.users-pop .u { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
+.users-pop .avatar { margin: 0; width: 28px; height: 28px; font-size: 11px; flex: none; }
+.users-pop .nm { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.users-pop .nm small { color: var(--muted); font-weight: 400; }
+.users-pop .stx { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+/* ---------- opções da fila ---------- */
+.queue-opts { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 4px 10px; }
+.chip {
+  border: 1px solid var(--line); background: transparent; color: var(--muted);
+  padding: 5px 11px; border-radius: 999px; font-size: 13px; white-space: nowrap;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.chip:hover { color: var(--text); border-color: #46465c; }
+.chip.toggle[aria-pressed="true"] { color: var(--text); border-color: var(--accent); background: rgba(139, 92, 246, .18); }
+.chip.toggle[aria-pressed="true"]::after { content: " · ligado"; color: #c4b5fd; font-size: 12px; }
+.fav-btn { color: var(--muted); }
+.fav-btn[aria-pressed="true"], .icon-btn.sm.faved { color: var(--accent2); }
+.fav-btn svg { width: 22px; height: 22px; }
+
 /* ---------- instalar como app ---------- */
 .install { margin-top: 14px; background: transparent; border-style: dashed; color: var(--muted); }
 .install:hover { color: var(--text); }
@@ -332,7 +373,7 @@ body.is-dragging { user-select: none; cursor: grabbing; }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   .chat { position: static; height: min(70vh, 560px); min-height: 360px; }
-  .users { margin-left: 0; }
+  .users-wrap { margin-left: 0; }
   .mtabs {
     display: flex; gap: 4px; padding: 4px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
@@ -360,11 +401,12 @@ body.is-dragging { user-select: none; cursor: grabbing; }
   /* Barra do topo em 2 linhas: [logo · pessoas · instalar] e [sala · copiar convite] */
   .topbar { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-bottom: 12px; }
   .topbar .logo.small { font-size: 21px; grid-row: 1; grid-column: 1; }
-  .users { grid-row: 1; grid-column: 2; justify-self: end; margin: 0; padding-left: 8px; }
+  .users-wrap { grid-row: 1; grid-column: 2; justify-self: end; margin: 0; }
   .users .avatar { width: 30px; height: 30px; font-size: 12px; }
   .users-count { display: none; }
   .install-top { grid-row: 1; grid-column: 3; padding: 6px 10px; }
-  .install-top .lbl, #shuffleBtn .lbl { display: none; }
+  .install-top .lbl, .seg .tot { display: none; }
+  .chip.toggle[aria-pressed="true"]::after { content: none; } /* o destaque roxo já mostra que está ligado */
   .roominfo { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding-left: 14px; }
   .stage { gap: 12px; }
   .player-wrap { border-radius: 12px; margin: 0 -4px; }

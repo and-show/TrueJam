@@ -19,7 +19,8 @@
     messages: $('#messages'), chatForm: $('#chatForm'), chatInput: $('#chatInput'),
     toast: $('#toast'),
     connBanner: $('#connBanner'), connText: $('#connText'), syncPill: $('#syncPill'), syncText: $('#syncText'),
-    history: $('#history'),
+    history: $('#history'), favs: $('#favs'), favBtn: $('#favBtn'), usersPop: $('#usersPop'),
+    queueOpts: $('#queueOpts'), fairBtn: $('#fairBtn'), radioBtn: $('#radioBtn'),
     layout: $('.layout'), tabQueueCount: $('#tabQueueCount'), chatBadge: $('#chatBadge'),
     lastRoomBtn: $('#lastRoomBtn'), lastRoomCode: $('#lastRoomCode'),
     installBtn: $('#installBtn'), installTop: $('#installTop'), iosModal: $('#iosModal'), iosClose: $('#iosClose'),
@@ -35,6 +36,8 @@
     remove: '<svg viewBox="0 0 24 24"><path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7l-1.4-1.4L9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z"/></svg>',
     add: '<svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>',
     next: '<svg viewBox="0 0 24 24"><path d="M4 6h11v2H4zm0 5h11v2H4zm0 5h7v2H4zm13-1v-4l5 3-5 3z"/></svg>',
+    heart: '<svg viewBox="0 0 24 24"><path d="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg>',
+    heartFill: '<svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>',
     grip: '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>',
   };
 
@@ -230,6 +233,7 @@
     loadYouTube();
     fetch('/api/config').then((r) => r.json()).then((c) => {
       searchEnabled = Boolean(c.search);
+      els.radioBtn.hidden = !searchEnabled; // o rádio usa a mesma chave da busca
       if (searchEnabled) {
         els.addInput.placeholder = isMobile()
           ? 'Buscar música ou colar link'
@@ -241,11 +245,12 @@
   async function doJoin() {
     // Se o servidor reiniciou (nova versão, etc.), manda o que estava tocando para a sala voltar igual.
     const restore = state && (state.current || state.queue.length)
-      ? { current: state.current, queue: state.queue, history: state.history, playing: state.playing, position: expectedPos() }
+      ? { current: state.current, queue: state.queue, history: state.history, playing: state.playing, position: expectedPos(), fair: state.fair, radio: state.radio }
       : undefined;
     const res = await emit('join', { roomId, name: myName, restore });
     if (!res || res.error) return toast(res?.error || 'Não deu para entrar na sala');
     me = res.me;
+    sentStatus = null; // o servidor começa como "sync": manda o status real de novo
     els.messages.innerHTML = '';
     res.chat.forEach(addChat);
     await syncClock();
@@ -304,6 +309,7 @@
     renderQueue();
     renderHistory();
     renderSkip();
+    renderModes();
     applyState();
   }
 
@@ -575,6 +581,7 @@
     els.curTime.textContent = fmt(seeking && d ? (els.seek.value / 1000) * d : t);
     els.durTime.textContent = fmt(d);
     renderSyncPill();
+    reportStatus();
     const icon = state?.playing ? 'pause' : 'play';
     if (els.playBtn.dataset.icon !== icon) {
       els.playBtn.dataset.icon = icon;
@@ -698,6 +705,165 @@
       els.nowSub.textContent = 'A fila está vazia';
       document.title = 'TrueJam';
     }
+    renderFavBtn();
+    updateMediaSession();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tela de bloqueio / central de mídia do celular e do PC (Media Session)
+  // ---------------------------------------------------------------------------
+  const hasMediaSession = 'mediaSession' in navigator && typeof MediaMetadata !== 'undefined';
+  let mediaUid = null;
+  function updateMediaSession() {
+    if (!hasMediaSession) return;
+    const ms = navigator.mediaSession;
+    const cur = state?.current;
+    if (!cur) {
+      mediaUid = null;
+      ms.metadata = null;
+      ms.playbackState = 'none';
+      return;
+    }
+    if (mediaUid !== cur.uid) {
+      mediaUid = cur.uid;
+      ms.metadata = new MediaMetadata({
+        title: cur.title,
+        artist: cur.author || '',
+        album: `TrueJam · jam ${roomId}`,
+        artwork: [
+          { src: `https://i.ytimg.com/vi/${cur.videoId}/mqdefault.jpg`, sizes: '320x180', type: 'image/jpeg' },
+          { src: `https://i.ytimg.com/vi/${cur.videoId}/hqdefault.jpg`, sizes: '480x360', type: 'image/jpeg' },
+        ],
+      });
+    }
+    ms.playbackState = state.playing ? 'playing' : 'paused';
+  }
+  if (hasMediaSession) {
+    const on = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch {} };
+    on('play', () => state?.current && !state.playing && socket.emit('play'));
+    on('pause', () => state?.playing && socket.emit('pause'));
+    on('nexttrack', () => els.skipBtn.click());
+    // A sala controla a posição: avançar/voltar pela tela de bloqueio ficaria fora de sincronia.
+    on('seekbackward', null);
+    on('seekforward', null);
+    on('previoustrack', null);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Favoritas (salvas só neste aparelho)
+  // ---------------------------------------------------------------------------
+  let favs = [];
+  try { favs = JSON.parse(localStorage.getItem('tj:favs') || '[]').filter((f) => /^[\w-]{11}$/.test(f?.videoId)); } catch {}
+  const isFav = (videoId) => favs.some((f) => f.videoId === videoId);
+
+  function toggleFav(it) {
+    if (!it) return;
+    if (isFav(it.videoId)) {
+      favs = favs.filter((f) => f.videoId !== it.videoId);
+      toast('Tirada das favoritas');
+    } else {
+      favs.unshift({ videoId: it.videoId, title: it.title, author: it.author || '', duration: it.duration || 0 });
+      if (favs.length > 300) favs.length = 300;
+      toast('Salva nas suas favoritas ❤️');
+    }
+    localStorage.setItem('tj:favs', JSON.stringify(favs));
+    renderFavBtn();
+    renderFavs();
+    renderHistory();
+  }
+
+  function renderFavBtn() {
+    const cur = state?.current;
+    els.favBtn.hidden = !cur;
+    if (!cur) return;
+    const on = isFav(cur.videoId);
+    els.favBtn.setAttribute('aria-pressed', String(on));
+    els.favBtn.title = on ? 'Tirar das minhas favoritas' : 'Salvar nas minhas favoritas';
+    els.favBtn.innerHTML = on ? ICONS.heartFill : ICONS.heart;
+  }
+  els.favBtn.onclick = () => {
+    const cur = state?.current;
+    if (cur && !isFav(cur.videoId)) cur.duration = cur.duration || Math.round(duration());
+    toggleFav(cur);
+  };
+
+  function renderFavs() {
+    els.favs.innerHTML = favs.length
+      ? favs.map((it) => `
+        <div class="item">
+          <img src="https://i.ytimg.com/vi/${esc(it.videoId)}/mqdefault.jpg" alt="" loading="lazy">
+          <div class="meta">
+            <div class="item-title" title="${esc(it.title)}">${esc(it.title)}</div>
+            <div class="sub">${esc([it.duration ? fmt(it.duration) : '', it.author].filter(Boolean).join(' · '))}</div>
+          </div>
+          <div class="actions">
+            <button class="icon-btn sm" data-favadd="${esc(it.videoId)}" title="Adicionar à fila">${ICONS.add}</button>
+            <button class="icon-btn sm" data-favnext="${esc(it.videoId)}" title="Tocar a seguir">${ICONS.next}</button>
+            <button class="icon-btn sm faved" data-unfav="${esc(it.videoId)}" title="Tirar das favoritas">${ICONS.heartFill}</button>
+          </div>
+        </div>`).join('')
+      : '<div class="placeholder">Toque no 🤍 ao lado do nome da música que está tocando para guardar aqui.<br>As favoritas ficam salvas neste aparelho e servem em qualquer jam.</div>';
+  }
+  els.favs.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.favadd) addVideo(b.dataset.favadd);
+    if (b.dataset.favnext) addVideo(b.dataset.favnext, true);
+    if (b.dataset.unfav) toggleFav(favs.find((f) => f.videoId === b.dataset.unfav));
+  });
+
+  // ---------------------------------------------------------------------------
+  // Fila justa e rádio (valem para a sala toda)
+  // ---------------------------------------------------------------------------
+  function renderModes() {
+    els.fairBtn.setAttribute('aria-pressed', String(Boolean(state?.fair)));
+    els.radioBtn.setAttribute('aria-pressed', String(Boolean(state?.radio)));
+  }
+  els.fairBtn.onclick = () => socket.emit('setMode', { fair: !state?.fair }, (r) => {
+    if (r?.error) return toast(r.error);
+    toast(state?.fair ? 'Fila justa ligada: as músicas de cada pessoa se intercalam ⚖️' : 'Fila justa desligada');
+  });
+  els.radioBtn.onclick = () => socket.emit('setMode', { radio: !state?.radio }, (r) => {
+    if (r?.error) return toast(r.error);
+    if (r?.noSeed) return toast('Rádio ligado! Coloque uma música para ele saber o estilo 📻');
+    toast(state?.radio ? 'Rádio ligado: quando a fila acabar, entram músicas parecidas 📻' : 'Rádio desligado');
+  });
+
+  // ---------------------------------------------------------------------------
+  // Como eu estou ouvindo (aparece para os outros na lista de pessoas)
+  // ---------------------------------------------------------------------------
+  const STATUS = {
+    ok: ['ok', 'sincronizado'],
+    sync: ['wait', 'ajustando…'],
+    mute: ['muted', 'no mudo'],
+    blocked: ['warn', 'sem som: precisa tocar na tela'],
+    error: ['off', 'a música não abre aqui'],
+    idle: ['ok', 'conectado'],
+  };
+  let sentStatus = null;
+  let candStatus = null;
+  let candSince = 0;
+
+  function myStatus() {
+    if (!state?.current) return 'idle';
+    if (erroredUid && erroredUid === loadedUid) return 'error';
+    if (!els.unlockBtn.hidden) return 'blocked';
+    if (muted || volume === 0) return 'mute';
+    if (!playerReady || loadedUid !== state.current.uid) return 'sync';
+    if (!state.playing) return 'ok';
+    if (msUntilStart() > 0 || lastDrift == null) return 'sync';
+    return Math.abs(lastDrift) <= 0.08 ? 'ok' : 'sync';
+  }
+
+  // Só avisa o servidor quando o status fica estável por 1,5s (evita piscar ok/ajustando).
+  function reportStatus() {
+    if (!me || !socket.connected) return;
+    const s = myStatus();
+    if (s !== candStatus) { candStatus = s; candSince = Date.now(); }
+    if (s !== sentStatus && Date.now() - candSince >= 1500) {
+      sentStatus = s;
+      socket.emit('status', { s });
+    }
   }
 
   function renderSyncPill() {
@@ -726,8 +892,8 @@
     queueRenderPending = false;
     const q = state?.queue || [];
     const total = q.reduce((sum, it) => sum + (it.duration || 0), 0);
-    els.queueCount.textContent = q.length ? `(${q.length}${total ? ` · ${fmtTotal(total)}` : ''})` : '';
-    els.shuffleBtn.hidden = q.length < 2 || queueView !== 'queue';
+    els.queueCount.innerHTML = q.length ? `(${q.length}${total ? `<span class="tot"> · ${fmtTotal(total)}</span>` : ''})` : '';
+    els.shuffleBtn.hidden = q.length < 2;
     els.tabQueueCount.textContent = q.length ? `(${q.length})` : '';
     els.queue.innerHTML = q.length
       ? q.map((it, i) => `
@@ -745,7 +911,9 @@
             <button class="icon-btn sm" data-remove="${esc(it.uid)}" title="Remover">${ICONS.remove}</button>
           </div>
         </div>`).join('')
-      : '<div class="placeholder">Fila vazia. Adiciona alguma coisa boa aí 👀</div>';
+      : `<div class="placeholder">${state?.radio
+        ? '📻 Fila vazia. O rádio está ligado e escolhe as próximas sozinho.'
+        : 'Fila vazia. Adiciona alguma coisa boa aí 👀'}</div>`;
   }
 
   els.queue.addEventListener('click', (e) => {
@@ -830,8 +998,9 @@
       queueView = b.dataset.view;
       document.querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
       els.queue.hidden = queueView !== 'queue';
+      els.queueOpts.hidden = queueView !== 'queue';
       els.history.hidden = queueView !== 'history';
-      els.shuffleBtn.hidden = queueView !== 'queue' || (state?.queue?.length || 0) < 2;
+      els.favs.hidden = queueView !== 'favs';
     };
   });
 
@@ -848,6 +1017,7 @@
           <div class="actions">
             <button class="icon-btn sm" data-readd="${esc(it.videoId)}" title="Adicionar de novo no fim da fila">${ICONS.add}</button>
             <button class="icon-btn sm" data-readdnext="${esc(it.videoId)}" title="Tocar a seguir">${ICONS.next}</button>
+            <button class="icon-btn sm${isFav(it.videoId) ? ' faved' : ''}" data-histfav="${esc(it.uid)}" title="${isFav(it.videoId) ? 'Tirar das favoritas' : 'Salvar nas favoritas'}">${isFav(it.videoId) ? ICONS.heartFill : ICONS.heart}</button>
           </div>
         </div>`).join('')
       : '<div class="placeholder">Nada tocou ainda nesta jam.</div>';
@@ -858,14 +1028,50 @@
     if (!b) return;
     if (b.dataset.readd) addVideo(b.dataset.readd);
     if (b.dataset.readdnext) addVideo(b.dataset.readdnext, true);
+    if (b.dataset.histfav) toggleFav((state?.history || []).find((h) => h.uid === b.dataset.histfav));
   });
 
-  function renderUsers(users) {
-    const shown = users.slice(0, 8);
-    els.users.innerHTML =
-      shown.map((u) => `<div class="avatar${me && u.id === me.id ? ' me' : ''}" style="background:${esc(u.color)}" title="${esc(u.name)}">${esc(u.name.slice(0, 2).toUpperCase())}</div>`).join('') +
+  // Bolinha em cada avatar mostra como a pessoa está ouvindo; clicar abre a lista com os detalhes.
+  let users = [];
+  const stOf = (u) => STATUS[u.status] || STATUS.sync;
+  const avatar = (u) =>
+    `<div class="avatar${me && u.id === me.id ? ' me' : ''}" style="background:${esc(u.color)}">${esc(u.name.slice(0, 2).toUpperCase())}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
+
+  function renderUsers(list) {
+    users = list;
+    els.users.innerHTML = users.slice(0, 8).map(avatar).join('') +
       `<span class="users-count">${users.length} ${users.length === 1 ? 'pessoa' : 'pessoas'} na jam</span>`;
+    els.users.title = users.map((u) => `${u.name}: ${stOf(u)[1]}`).join('\n');
+    if (!els.usersPop.hidden) renderUsersPop();
   }
+
+  function renderUsersPop() {
+    const listening = users.filter((u) => u.status === 'ok').length;
+    const head = state?.current
+      ? `${listening} de ${users.length} ${users.length === 1 ? 'ouvindo' : 'ouvindo junto'}`
+      : `${users.length} ${users.length === 1 ? 'pessoa' : 'pessoas'} na jam`;
+    els.usersPop.innerHTML = `<div class="head">${head}</div>` + users.map((u) => `
+      <div class="u">
+        ${avatar(u)}
+        <span class="nm">${esc(u.name)}${me && u.id === me.id ? ' <small>(você)</small>' : ''}</span>
+        <span class="stx"><i class="dot" data-s="${stOf(u)[0]}"></i>${esc(stOf(u)[1])}</span>
+      </div>`).join('');
+  }
+
+  function toggleUsersPop(show = els.usersPop.hidden) {
+    els.usersPop.hidden = !show;
+    els.users.setAttribute('aria-expanded', String(show));
+    if (show) renderUsersPop();
+  }
+  els.users.addEventListener('click', () => toggleUsersPop());
+  els.users.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleUsersPop(); }
+  });
+  document.addEventListener('click', (e) => {
+    if (!els.usersPop.hidden && !e.target.closest('.users-wrap')) toggleUsersPop(false);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleUsersPop(false); });
+  renderFavs();
 
   // ---------------------------------------------------------------------------
   // Chat

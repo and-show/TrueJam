@@ -258,6 +258,10 @@ function createRoom(id) {
     history: [], // últimas músicas tocadas (mais recente primeiro)
     skipVotes: new Set(), // ids de quem votou para pular a música atual
     removed: new Map(), // uid -> { item, index, at }: para o "Desfazer"
+    fair: false, // fila justa: intercala as músicas de cada pessoa
+    radio: false, // rádio: quando a fila acaba, adiciona músicas parecidas
+    radioBusy: false,
+    radioFailAt: 0,
     emptySince: null,
   };
   rooms.set(id, room);
@@ -294,6 +298,8 @@ function publicState(room) {
     queue: room.queue,
     history: room.history,
     skip: skipInfo(room),
+    fair: room.fair,
+    radio: room.radio,
     playing: room.playing,
     position: room.position,
     updatedAt: room.updatedAt,
@@ -322,6 +328,144 @@ function startNext(room) {
   log(`[sala ${room.id}] tocando agora: ${room.current ? room.current.title : '(nada)'}`);
   setPlayback(room, Boolean(room.current), 0, wasIdle ? START_DELAY.firstSong : START_DELAY.newSong);
   broadcastState(room);
+  if (!room.queue.length) radioFill(room); // já busca as próximas enquanto a última toca
+}
+
+// ---------------------------------------------------------------------------
+// Fila justa: cada pessoa tem "rodadas" (1ª música da Ana, 1ª do Beto, 2ª da Ana…).
+// Quem está com a música tocando agora já gastou a rodada 0.
+// ---------------------------------------------------------------------------
+function fairRounds(room) {
+  const curBy = room.current?.addedBy;
+  const seen = new Map();
+  return (by) => {
+    const n = seen.has(by) ? seen.get(by) : by === curBy ? 1 : 0;
+    seen.set(by, n + 1);
+    return n;
+  };
+}
+
+function fairInsert(room, item) {
+  const myRound = room.queue.filter((q) => q.addedBy === item.addedBy).length + (room.current?.addedBy === item.addedBy ? 1 : 0);
+  const roundOf = fairRounds(room);
+  let pos = room.queue.length;
+  for (let i = 0; i < room.queue.length; i++) {
+    if (roundOf(room.queue[i].addedBy) > myRound) { pos = i; break; }
+  }
+  room.queue.splice(pos, 0, item);
+}
+
+function fairSort(room) {
+  const roundOf = fairRounds(room);
+  room.queue = room.queue
+    .map((it, i) => ({ it, i, r: roundOf(it.addedBy) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.it);
+}
+
+// Adiciona respeitando o modo da sala ("next" = tocar a seguir sempre fura a fila).
+// As do rádio são "tapa-buraco": o que a galera adiciona entra na frente delas.
+function enqueue(room, items, next) {
+  if (next) return room.queue.unshift(...items);
+  const isRadio = (q) => q.addedBy === RADIO_NAME;
+  const radioItems = items.some(isRadio) ? [] : room.queue.filter(isRadio);
+  if (radioItems.length) room.queue = room.queue.filter((q) => !isRadio(q));
+  if (room.fair) for (const it of items) fairInsert(room, it);
+  else room.queue.push(...items);
+  room.queue.push(...radioItems);
+}
+
+// ---------------------------------------------------------------------------
+// Rádio: quando a fila acaba, busca músicas do mesmo artista de algo que a galera
+// colocou (não de músicas que o próprio rádio escolheu, para não ficar preso num artista).
+// Cada busca custa ~101 unidades da cota, então o resultado fica guardado por 6h.
+// ---------------------------------------------------------------------------
+const RADIO_NAME = '📻 Rádio';
+const RADIO_BATCH = 5;
+const radioCache = new Map(); // termo -> { at, ids }
+
+function radioQuery(it) {
+  const title = String(it.title || '');
+  const m = title.match(/^(.+?)\s+[-–—|]\s+/);
+  let q = m ? m[1] : String(it.author || '');
+  q = q.replace(/vevo$/i, '').replace(/\s*-\s*topic$/i, '').replace(/[([].*$/, '').replace(/\b(official|oficial)\b.*$/i, '').trim();
+  return q || title.replace(/[([].*$/, '').trim();
+}
+
+async function radioCandidates(q) {
+  const hit = radioCache.get(q);
+  if (hit && Date.now() - hit.at < 6 * 3600 * 1000) return hit.ids;
+  const data = await ytApi('search', { part: 'snippet', type: 'video', videoEmbeddable: 'true', videoCategoryId: '10', maxResults: '25', q });
+  const ids = (data.items || []).map((it) => it.id?.videoId).filter(Boolean);
+  const details = await fetchVideoDetails(ids);
+  // Só músicas "normais": nada de ao vivo, vinheta curta ou compilação de 1h.
+  const ok = ids.filter((id) => {
+    const d = details.get(id);
+    return d && d.embeddable && !d.live && d.duration >= 60 && d.duration <= 600;
+  });
+  radioCache.set(q, { at: Date.now(), ids: ok });
+  return ok;
+}
+
+// "Rick Astley - Never Gonna Give You Up (Official Video) [4K]" e "Never Gonna Give You Up | Glastonbury"
+// viram a mesma chave: o rádio não repete a mesma música em outro upload.
+function songKey(title, artist) {
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  let t = norm(title).replace(/[([{][^)\]}]*[)\]}]/g, ' ');
+  const a = norm(artist).replace(/[^a-z0-9]+/g, ' ').trim();
+  t = t.split(/\s+[-–—|]\s+|\s*\/\/+\s*/).map((p) => p.replace(/[^a-z0-9]+/g, ' ').trim()).filter((p) => p && p !== a)[0] || t;
+  t = t.replace(/\b(official|oficial|music|video|clipe|lyrics?|letra|audio|hq|hd|4k|remaster(ed)?|live|ao vivo)\b/g, ' ');
+  return t.replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const shuffled = (a) => {
+  const b = [...a];
+  for (let i = b.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [b[i], b[j]] = [b[j], b[i]];
+  }
+  return b;
+};
+
+async function radioFill(room) {
+  if (!room.radio || !YT_KEY || room.radioBusy || room.queue.length || !room.users.size) return;
+  if (Date.now() - room.radioFailAt < 60 * 1000) return;
+  const pool = [room.current, ...room.history].filter(Boolean).slice(0, 15);
+  const human = pool.filter((it) => it.addedBy !== RADIO_NAME);
+  const seeds = shuffled((human.length ? human : pool).slice(0, 5));
+  if (!seeds.length) return;
+  room.radioBusy = true;
+  try {
+    const known = [room.current, ...room.history, ...room.queue].filter(Boolean);
+    const recent = new Set(known.map((it) => it.videoId));
+    for (const seed of seeds.slice(0, 2)) {
+      const q = radioQuery(seed);
+      const seenSongs = new Set(known.map((it) => songKey(it.title, q)));
+      const pick = [];
+      for (const id of shuffled(await radioCandidates(q))) {
+        if (recent.has(id) || blocked.has(id) || !metaCache.has(id)) continue;
+        const key = songKey(metaCache.get(id).title, q);
+        if (!key || seenSongs.has(key)) continue; // mesma música, outro upload
+        seenSongs.add(key);
+        pick.push(id);
+        if (pick.length >= RADIO_BATCH) break;
+      }
+      if (!pick.length) continue;
+      if (!room.radio || room.queue.length) return; // desligaram o rádio ou alguém adicionou nesse meio tempo
+      room.queue.push(...pick.map((id) => makeItem(id, metaCache.get(id), RADIO_NAME)));
+      log(`[sala ${room.id}] rádio: +${pick.length} (busca "${q}")`);
+      pushChat(room, { type: 'system', text: `📻 Rádio: ${pick.length} músicas parecidas com “${seed.title}”` });
+      if (!room.current) startNext(room);
+      else broadcastState(room);
+      return;
+    }
+    room.radioFailAt = Date.now();
+  } catch (e) {
+    log('[rádio] erro:', e.message);
+    room.radioFailAt = Date.now();
+  } finally {
+    room.radioBusy = false;
+  }
 }
 
 // Limite simples por conexão: no máximo "max" ações a cada "windowMs".
@@ -370,6 +514,8 @@ function restoreRoom(room, data) {
     const it = sanitizeItem(h);
     return it && { ...it, playedAt: Number.isFinite(h.playedAt) ? h.playedAt : Date.now() };
   }).filter(Boolean);
+  room.fair = Boolean(data.fair);
+  room.radio = Boolean(data.radio && YT_KEY);
   const pos = Number.isFinite(data.position) ? data.position : 0;
   if (current) setPlayback(room, Boolean(data.playing), pos, START_DELAY.firstSong);
   else startNext(room);
@@ -401,8 +547,7 @@ async function importPlaylist(room, user, listId, next) {
       .filter((id) => details.get(id)?.embeddable && !details.get(id).live)
       .map((id) => makeItem(id, details.get(id), user.name));
     if (!items.length) return { error: 'Nenhuma música dessa playlist pode tocar fora do YouTube 😕' };
-    if (next) room.queue.unshift(...items);
-    else room.queue.push(...items);
+    enqueue(room, items, next);
     const skipped = ids.length - items.length; // repetidas não contam como puladas
     log(`[sala ${room.id}] ${user.name} importou playlist "${pl.title}" (${items.length} ok, ${skipped} puladas)`);
     pushChat(room, {
@@ -461,7 +606,7 @@ io.on('connection', (socket) => {
     if (!room.current && !room.queue.length && data.restore && restoreRoom(room, data.restore)) {
       log(`[sala ${roomId}] restaurada depois de reinício (${room.queue.length + (room.current ? 1 : 0)} músicas)`);
     }
-    user = { id: socket.id, name: clean(data.name, 24) || 'Anônimo', color: pickColor(room) };
+    user = { id: socket.id, name: clean(data.name, 24) || 'Anônimo', color: pickColor(room), status: 'sync' };
     room.users.set(socket.id, user);
     socket.join(roomId);
 
@@ -499,8 +644,7 @@ io.on('connection', (socket) => {
     }
 
     const item = makeItem(videoId, meta, u.name);
-    if (next) r.queue.unshift(item);
-    else r.queue.push(item);
+    enqueue(r, [item], Boolean(next));
     pushChat(r, { type: 'system', text: `${u.name} adicionou “${item.title}”${next ? ' para tocar a seguir' : ''}` });
 
     if (!r.current) startNext(r);
@@ -604,6 +748,34 @@ io.on('connection', (socket) => {
     broadcastState(room);
   }));
 
+  // Liga/desliga fila justa e rádio (vale para a sala toda).
+  socket.on('setMode', inRoom(({ fair, radio }, cb) => {
+    if (typeof fair === 'boolean' && fair !== room.fair) {
+      room.fair = fair;
+      if (fair) fairSort(room);
+      pushChat(room, { type: 'system', text: `${user.name} ${fair ? 'ligou' : 'desligou'} a fila justa ⚖️${fair ? ' (as músicas de cada pessoa agora se intercalam)' : ''}` });
+    }
+    if (typeof radio === 'boolean' && radio !== room.radio) {
+      if (radio && !YT_KEY) return reply(cb, { error: 'O rádio precisa da chave da API do YouTube (YOUTUBE_API_KEY).' });
+      room.radio = radio;
+      room.radioFailAt = 0;
+      pushChat(room, { type: 'system', text: `${user.name} ${radio ? 'ligou' : 'desligou'} o rádio 📻${radio ? ' (quando a fila acabar, entram músicas parecidas)' : ''}` });
+    }
+    broadcastState(room);
+    // Sem nenhuma música tocada ainda, o rádio não tem no que se basear.
+    reply(cb, { ok: true, noSeed: room.radio && !room.current && !room.history.length });
+    if (room.radio && !room.queue.length) radioFill(room);
+  }));
+
+  // Como cada pessoa está ouvindo: ok | sync | mute | blocked | error | idle
+  const STATUSES = new Set(['ok', 'sync', 'mute', 'blocked', 'error', 'idle']);
+  const statusLimit = rateLimiter(10, 10000);
+  socket.on('status', inRoom(({ s }) => {
+    if (!STATUSES.has(s) || s === user.status || !statusLimit()) return;
+    user.status = s;
+    broadcastUsers(room);
+  }));
+
   socket.on('react', inRoom(({ emoji }) => {
     if (!REACTIONS.includes(emoji) || !reactLimit()) return;
     io.to(room.id).emit('react', { emoji, name: user.name, color: user.color });
@@ -618,6 +790,7 @@ io.on('connection', (socket) => {
     room.removed.set(item.uid, { item, index: i, at: now });
     pushChat(room, { type: 'system', text: `${user.name} removeu “${item.title}”` });
     broadcastState(room);
+    if (!room.queue.length) radioFill(room);
     reply(cb, { ok: true, uid: item.uid, title: item.title });
   }));
 

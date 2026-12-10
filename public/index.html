@@ -60,7 +60,10 @@
         <button id="copyBtn" class="btn pill primary">Copiar convite</button>
       </div>
       <button id="installTop" class="btn pill install-top" hidden title="Instalar o TrueJam como app">📲<span class="lbl"> Instalar</span></button>
-      <div class="users" id="users"></div>
+      <div class="users-wrap">
+        <div class="users" id="users" role="button" tabindex="0" title="Ver quem está na jam" aria-haspopup="true"></div>
+        <div id="usersPop" class="users-pop" hidden></div>
+      </div>
     </header>
 
     <div class="layout">
@@ -83,6 +86,7 @@
             <div id="nowTitle" class="now-title">—</div>
             <div id="nowSub" class="sub"></div>
           </div>
+          <button id="favBtn" class="icon-btn ghost fav-btn" type="button" title="Salvar nas minhas favoritas" aria-pressed="false" hidden></button>
           <span id="syncPill" class="sync-pill" data-s="wait" hidden><i></i><span id="syncText">Sincronizando…</span></span>
         </div>
 
@@ -122,11 +126,19 @@
             <div class="seg" role="tablist">
               <button class="seg-btn active" data-view="queue" role="tab">Próximas <span id="queueCount" class="count"></span></button>
               <button class="seg-btn" data-view="history" role="tab">Tocadas</button>
+              <button class="seg-btn" data-view="favs" role="tab">Favoritas</button>
             </div>
-            <button id="shuffleBtn" class="btn pill" type="button" title="Embaralhar a fila" hidden>🔀<span class="lbl"> Embaralhar</span></button>
+          </div>
+          <div id="queueOpts" class="queue-opts">
+            <button id="shuffleBtn" class="chip" type="button" title="Embaralhar a fila" hidden>🔀 Embaralhar</button>
+            <button id="fairBtn" class="chip toggle" type="button" aria-pressed="false"
+              title="Intercala as músicas de cada pessoa (Ana, Beto, Ana, Beto…) para ninguém dominar a fila">⚖️ Fila justa</button>
+            <button id="radioBtn" class="chip toggle" type="button" aria-pressed="false" hidden
+              title="Quando a fila acabar, entram sozinhas músicas parecidas com as que a galera colocou">📻 Rádio</button>
           </div>
           <div id="queue"></div>
           <div id="history" hidden></div>
+          <div id="favs" hidden></div>
         </section>
       </main>
 

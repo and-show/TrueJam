@@ -7,7 +7,11 @@ Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma
 - Aba **Tocadas** com o histórico da sala, para adicionar de novo com um toque
 - Play, pause e avançar valem para todo mundo. **Pular é por votação**: precisa de metade da sala (com 1–2 pessoas pula na hora)
 - Indicador de sincronia ao lado do título e aviso quando a conexão cai (reconecta sozinho)
-- Chat, reações com emoji (🔥 😂 ❤️ 👏 😮 🎉) e lista de quem está na sala
+- Chat, reações com emoji (🔥 😂 ❤️ 👏 😮 🎉) e lista de quem está na sala. Uma bolinha em cada pessoa mostra se ela está **sincronizada**, **no mudo**, **sem som** (o navegador bloqueou e ela precisa tocar na tela) ou com **erro** no vídeo
+- **Fila justa ⚖️**: intercala as músicas de cada pessoa (Ana, Beto, Ana, Beto…) para ninguém dominar a fila
+- **Rádio 📻**: quando a fila acaba, entram sozinhas músicas do mesmo artista de algo que a galera colocou. As músicas que alguém adiciona passam na frente das do rádio. Precisa da chave da API (cada busca gasta ~100 unidades e fica guardada por 6h)
+- **Favoritas ❤️**: toque no coração ao lado da música para guardar. Ficam salvas no aparelho e servem em qualquer jam
+- Nome da música na aba do navegador e capa e controles (play/pause/pular) na central de mídia do PC e do celular, quando o navegador suporta
 - Botão de embaralhar e duração de cada música e da fila toda
 - Prévia bonita do link no WhatsApp/Discord, mostrando o que está tocando na sala
 - Busca por nome e **importar playlist** (colando o link `youtube.com/playlist?list=...`, até 200 músicas). Os dois precisam de uma chave da API do YouTube
@@ -78,6 +82,7 @@ No plano grátis, depois de 15 minutos sem ninguém o servidor dorme, e o primei
 - As salas ficam na memória. Se o servidor reiniciar com gente conectada (ex.: nova versão), o primeiro que reconectar devolve a fila e a música para a sala. Salas vazias são apagadas depois de 30 minutos.
 - No Render grátis o disco é temporário, então `blocked.json` zera quando o servidor reinicia.
 - Limites contra abuso: 5 mensagens a cada 5s, 8 músicas a cada 10s, 50 pessoas por sala e 500 salas.
+- No celular, o navegador costuma pausar o vídeo quando a tela bloqueia ou o app vai para segundo plano (principalmente no iPhone). Para ouvir a jam, deixe o TrueJam aberto na tela.
 - Todo mundo na sala controla tudo (menos pular, que é por votação). Não existe "dono" da sala.
 
 ## Estrutura
