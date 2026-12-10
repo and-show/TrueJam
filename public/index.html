@@ -2,10 +2,17 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>TrueJam</title>
   <!--OG-->
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎧</text></svg>">
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <!-- iPhone: ícone e modo app quando adicionado à Tela de Início -->
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TrueJam">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -19,6 +26,8 @@
       <label>Seu nome
         <input id="nameInput" class="field" maxlength="24" placeholder="Como te chamam?" autocomplete="nickname">
       </label>
+
+      <button id="lastRoomBtn" class="btn w100 last-room" hidden>↩ Voltar para a jam <b id="lastRoomCode"></b></button>
 
       <div id="joinExisting" hidden>
         <button id="joinBtn" class="btn primary w100">Entrar na jam <b id="joinCode"></b></button>
@@ -35,6 +44,7 @@
       </div>
 
       <p id="landingError" class="error"></p>
+      <button id="installBtn" class="btn w100 install" hidden>📲 Instalar o TrueJam como app</button>
     </div>
   </div>
 
@@ -46,6 +56,7 @@
         Sala <b id="roomCode"></b>
         <button id="copyBtn" class="btn pill primary">Copiar convite</button>
       </div>
+      <button id="installTop" class="btn pill install-top" hidden title="Instalar o TrueJam como app">📲<span class="lbl"> Instalar</span></button>
       <div class="users" id="users"></div>
     </header>
 
@@ -97,7 +108,12 @@
           <div id="resultsList"></div>
         </div>
 
-        <section class="panel">
+        <div class="mtabs" role="tablist">
+          <button class="mtab active" data-tab="queue" role="tab">Fila <span id="tabQueueCount" class="count"></span></button>
+          <button class="mtab" data-tab="chat" role="tab">Chat <span id="chatBadge" class="badge" hidden></span></button>
+        </div>
+
+        <section class="panel" id="queuePanel">
           <div class="panel-head">
             <h2>Fila <span id="queueCount" class="count"></span></h2>
             <button id="shuffleBtn" class="btn pill" type="button" hidden>🔀 Embaralhar</button>
@@ -114,6 +130,19 @@
           <button class="btn primary" type="submit">Enviar</button>
         </form>
       </aside>
+    </div>
+  </div>
+
+  <!-- iPhone não deixa o site abrir o "instalar": mostramos o passo a passo -->
+  <div id="iosModal" class="modal" hidden>
+    <div class="sheet" role="dialog" aria-labelledby="iosTitle">
+      <h2 id="iosTitle">Instalar o TrueJam no iPhone</h2>
+      <ol>
+        <li>Toque no botão <b>Compartilhar</b> <span class="share-ico" aria-label="ícone de compartilhar"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M7 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-1"/></svg></span> (no Safari fica embaixo, no meio; no Chrome, em cima à direita).</li>
+        <li>Role e toque em <b>Adicionar à Tela de Início</b>.</li>
+        <li>Toque em <b>Adicionar</b>. Pronto, o TrueJam vira um app com ícone! 🎧</li>
+      </ol>
+      <button id="iosClose" class="btn primary w100">Entendi</button>
     </div>
   </div>
 

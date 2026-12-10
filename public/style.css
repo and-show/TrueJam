@@ -23,6 +23,7 @@ body {
 }
 [hidden] { display: none !important; }
 button, input { font: inherit; color: inherit; }
+button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 a { color: inherit; }
 h2 { font-size: 15px; margin: 0; }
@@ -237,13 +238,86 @@ label .field { margin-top: 6px; color: var(--text); font-size: 15px; }
   z-index: 10; max-width: calc(100vw - 32px);
 }
 
+/* ---------- instalar como app ---------- */
+.install { margin-top: 14px; background: transparent; border-style: dashed; color: var(--muted); }
+.install:hover { color: var(--text); }
+.last-room { margin-bottom: 14px; border-color: rgba(139, 92, 246, .5); }
+.last-room b { font-family: ui-monospace, Consolas, monospace; }
+.modal {
+  position: fixed; inset: 0; z-index: 20;
+  background: rgba(0, 0, 0, .6); backdrop-filter: blur(4px);
+  display: flex; align-items: flex-end; justify-content: center;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+}
+.sheet {
+  width: 100%; max-width: 440px;
+  background: #1a1a24; border: 1px solid var(--line); border-radius: 20px;
+  padding: 22px 20px 18px;
+  animation: sheetUp .25s ease-out;
+}
+.sheet h2 { font-size: 18px; margin-bottom: 12px; }
+.sheet ol { margin: 0 0 18px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; color: #d6d6e3; }
+.share-ico { display: inline-flex; vertical-align: -3px; padding: 2px 5px; border-radius: 6px; background: var(--panel2); color: #4da3ff; }
+@keyframes sheetUp { from { transform: translateY(40px); opacity: 0; } }
+
+/* ---------- abas Fila/Chat (só no celular) ---------- */
+.mtabs { display: none; }
+.badge {
+  display: inline-grid; place-items: center;
+  min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px;
+  border-radius: 999px; background: var(--accent2); color: #fff;
+  font-size: 11px; font-weight: 700;
+}
+
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
-  .chat { position: static; height: 440px; }
+  .chat { position: static; height: min(70vh, 560px); min-height: 360px; }
   .users { margin-left: 0; }
+  .mtabs {
+    display: flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  }
+  .mtab {
+    flex: 1; padding: 10px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--muted); font-weight: 600;
+  }
+  .mtab.active { background: var(--panel2); color: var(--text); }
+  .layout[data-tab="queue"] .chat { display: none; }
+  .layout[data-tab="chat"] #queuePanel { display: none; }
+  #queuePanel .panel-head h2 .count { display: none; }
 }
+
 @media (max-width: 520px) {
-  .app { padding: 10px 12px 24px; }
+  /* Respeita o "notch" e a barrinha do iPhone, e o app instalado em tela cheia */
+  .app {
+    padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+             calc(20px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .landing { padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom)); }
+  .card { padding: 28px 22px; }
+  .logo { font-size: 38px; }
+  /* 16px evita o iPhone dar zoom sozinho ao tocar no campo */
+  .field { font-size: 16px; }
+  /* Barra do topo em 2 linhas: [logo · pessoas · instalar] e [sala · copiar convite] */
+  .topbar { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-bottom: 12px; }
+  .topbar .logo.small { font-size: 21px; grid-row: 1; grid-column: 1; }
+  .users { grid-row: 1; grid-column: 2; justify-self: end; margin: 0; padding-left: 8px; }
+  .users .avatar { width: 30px; height: 30px; font-size: 12px; }
+  .users-count { display: none; }
+  .install-top { grid-row: 1; grid-column: 3; padding: 6px 10px; }
+  .install-top .lbl { display: none; }
+  .roominfo { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding-left: 14px; }
+  .stage { gap: 12px; }
+  .player-wrap { border-radius: 12px; margin: 0 -4px; }
+  .now-title { font-size: 17px; }
+  .controls { padding: 8px 10px; gap: 10px; }
   .vol, #muteBtn { display: none; }
+  .react-btn { width: auto; flex: 1; max-width: 56px; height: 42px; }
+  .add .btn { padding: 10px 14px; }
+  .panel { padding: 12px 10px; }
+  .item { gap: 10px; padding: 6px 4px; }
   .item img { width: 64px; }
+  .item .idx { display: none; }
+  .icon-btn.sm { width: 36px; height: 36px; }
+  .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
 }

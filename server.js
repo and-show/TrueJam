@@ -198,7 +198,7 @@ function renderIndex(req, roomId) {
     `<meta property="og:url" content="${escAttr(url)}">`,
     `<meta property="og:image" content="${escAttr(image)}">`,
     '<meta name="twitter:card" content="summary_large_image">',
-    '<meta name="theme-color" content="#8b5cf6">',
+    '<meta name="theme-color" content="#0c0c11">',
   ].join('\n  ');
   return INDEX_HTML.replace('<!--OG-->', tags);
 }

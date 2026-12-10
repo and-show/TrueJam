@@ -18,6 +18,9 @@
     reactions: $('#reactions'), reactLayer: $('#reactLayer'),
     messages: $('#messages'), chatForm: $('#chatForm'), chatInput: $('#chatInput'),
     toast: $('#toast'),
+    layout: $('.layout'), tabQueueCount: $('#tabQueueCount'), chatBadge: $('#chatBadge'),
+    lastRoomBtn: $('#lastRoomBtn'), lastRoomCode: $('#lastRoomCode'),
+    installBtn: $('#installBtn'), installTop: $('#installTop'), iosModal: $('#iosModal'), iosClose: $('#iosClose'),
   };
 
   const ICONS = {
@@ -150,10 +153,60 @@
     if (e.key === 'Enter') (pathMatch ? els.joinBtn : els.createBtn).click();
   });
   els.codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') els.codeBtn.click(); });
+
+  // Atalho para voltar à última jam (útil principalmente abrindo pelo ícone do app)
+  const lastRoom = localStorage.getItem('tj:lastRoom');
+  if (!pathMatch && lastRoom && /^[a-z0-9-]{3,32}$/.test(lastRoom)) {
+    els.lastRoomCode.textContent = lastRoom;
+    els.lastRoomBtn.hidden = false;
+    els.lastRoomBtn.onclick = () => { const n = getName(); if (n) enterRoom(lastRoom, n); };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Instalar como app (PWA)
+  //  - Android/Chrome/Edge: o navegador avisa que dá para instalar e a gente mostra o botão.
+  //  - iPhone: a Apple não deixa o site abrir o "instalar", então mostramos o passo a passo.
+  // ---------------------------------------------------------------------------
+  const isStandalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let installPrompt = null;
+
+  function updateInstallUI() {
+    const show = !isStandalone && Boolean(installPrompt || isIOS);
+    els.installBtn.hidden = !show;
+    els.installTop.hidden = !show;
+  }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    updateInstallUI();
+  });
+  window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    updateInstallUI();
+    toast('TrueJam instalado! Procure o ícone 🎧 na sua tela inicial');
+  });
+  async function install() {
+    if (installPrompt) {
+      installPrompt.prompt();
+      await installPrompt.userChoice.catch(() => {});
+      installPrompt = null;
+      updateInstallUI();
+    } else if (isIOS) {
+      els.iosModal.hidden = false;
+    }
+  }
+  els.installBtn.onclick = install;
+  els.installTop.onclick = install;
+  els.iosClose.onclick = () => { els.iosModal.hidden = true; };
+  els.iosModal.addEventListener('click', (e) => { if (e.target === els.iosModal) els.iosModal.hidden = true; });
+  updateInstallUI();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   window.addEventListener('popstate', () => location.reload());
 
   function enterRoom(id, name) {
     roomId = id;
+    localStorage.setItem('tj:lastRoom', id);
     myName = name;
     if (location.pathname !== `/room/${id}`) history.pushState(null, '', `/room/${id}`);
     els.landing.hidden = true;
@@ -164,7 +217,11 @@
     loadYouTube();
     fetch('/api/config').then((r) => r.json()).then((c) => {
       searchEnabled = Boolean(c.search);
-      if (searchEnabled) els.addInput.placeholder = 'Pesquise uma música ou cole um link de vídeo/playlist do YouTube';
+      if (searchEnabled) {
+        els.addInput.placeholder = isMobile()
+          ? 'Buscar música ou colar link'
+          : 'Pesquise uma música ou cole um link de vídeo/playlist do YouTube';
+      }
     }).catch(() => {});
   }
 
@@ -599,6 +656,7 @@
     const total = q.reduce((sum, it) => sum + (it.duration || 0), 0);
     els.queueCount.textContent = q.length ? `(${q.length}${total ? ` · ${fmtTotal(total)}` : ''})` : '';
     els.shuffleBtn.hidden = q.length < 2;
+    els.tabQueueCount.textContent = q.length ? `(${q.length})` : '';
     els.queue.innerHTML = q.length
       ? q.map((it, i) => `
         <div class="item">
@@ -635,6 +693,23 @@
   // ---------------------------------------------------------------------------
   // Chat
   // ---------------------------------------------------------------------------
+  const isMobile = () => matchMedia('(max-width: 900px)').matches;
+  let activeTab = 'queue';
+  let unread = 0;
+  els.layout.dataset.tab = activeTab;
+
+  function setTab(tab) {
+    activeTab = tab;
+    els.layout.dataset.tab = tab;
+    document.querySelectorAll('.mtab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    if (tab === 'chat') {
+      unread = 0;
+      els.chatBadge.hidden = true;
+      els.messages.scrollTop = els.messages.scrollHeight;
+    }
+  }
+  document.querySelectorAll('.mtab').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
+
   function addChat(m) {
     const atBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 60;
     const div = document.createElement('div');
@@ -649,6 +724,11 @@
     }
     els.messages.appendChild(div);
     if (atBottom) els.messages.scrollTop = els.messages.scrollHeight;
+    if (m.type === 'user' && isMobile() && activeTab !== 'chat' && Date.now() - m.ts < 5000) {
+      unread++;
+      els.chatBadge.textContent = unread > 9 ? '9+' : unread;
+      els.chatBadge.hidden = false;
+    }
   }
 
   els.chatForm.addEventListener('submit', (e) => {

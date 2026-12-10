@@ -10,6 +10,19 @@ Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma
 - Prévia bonita do link no WhatsApp/Discord, mostrando o que está tocando na sala
 - Busca por nome e **importar playlist** (colando o link `youtube.com/playlist?list=...`, até 200 músicas). Os dois precisam de uma chave da API do YouTube
 
+## No celular (vira app)
+
+O site se ajusta ao celular. Embaixo do player ficam as abas **Fila | Chat**, com um contador de mensagens novas.
+
+Também dá para **instalar como app**, com ícone na tela inicial e abrindo em tela cheia:
+
+- **Android (Chrome, Edge, Brave):** toque em **📲 Instalar**, na tela inicial ou no topo da sala.
+- **iPhone (Safari):** a Apple não deixa o site abrir a instalação. O botão **📲** mostra o passo a passo: Compartilhar → **Adicionar à Tela de Início**.
+
+Arquivos envolvidos: `public/manifest.webmanifest`, `public/sw.js` (service worker que busca a rede primeiro, então nunca fica preso numa versão velha) e `public/icons/`.
+
+No celular, o som do YouTube costuma parar quando a tela bloqueia ou quando você troca de app. Isso é uma limitação do próprio YouTube.
+
 ## Rodando
 
 ```bash
