@@ -188,6 +188,36 @@ label .field { margin-top: 6px; color: var(--text); font-size: 15px; }
 .actions { display: flex; gap: 2px; flex: none; }
 .placeholder { color: var(--muted); font-size: 14px; text-align: center; padding: 18px 8px; }
 
+/* ---------- reações ---------- */
+.reactions { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.react-btn {
+  font-size: 22px; width: 48px; height: 40px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--panel);
+  transition: transform .12s, border-color .12s;
+}
+.react-btn:hover { transform: translateY(-2px) scale(1.08); border-color: #46465c; }
+.react-btn:active { transform: scale(.9); }
+.react-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.float {
+  position: absolute; bottom: 6px;
+  display: flex; flex-direction: column; align-items: center;
+  animation: floatUp 2.8s cubic-bezier(.2, .7, .3, 1) forwards;
+}
+.float .e { font-size: 40px; line-height: 1; filter: drop-shadow(0 4px 12px rgba(0,0,0,.55)); }
+.float .n {
+  margin-top: 3px; padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; background: rgba(0,0,0,.6);
+  white-space: nowrap;
+}
+@keyframes floatUp {
+  0%   { transform: translate(0, 0) scale(.5); opacity: 0; }
+  10%  { transform: translate(0, -24px) scale(1.15); opacity: 1; }
+  75%  { opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .float { animation-duration: 1.4s; } }
+.dur { font-variant-numeric: tabular-nums; }
+
 /* ---------- chat ---------- */
 .chat { display: flex; flex-direction: column; position: sticky; top: 14px; height: calc(100vh - 28px); max-height: 860px; }
 .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 10px; }

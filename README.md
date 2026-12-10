@@ -5,8 +5,10 @@ Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma
 - Salas com link de convite
 - Fila compartilhada: qualquer um adiciona, remove, toca agora ou põe para tocar a seguir
 - Play, pause, pular e avançar valem para todo mundo
-- Chat e lista de quem está na sala
-- Busca por nome (opcional, precisa de uma chave da API do YouTube)
+- Chat, reações com emoji (🔥 😂 ❤️ 👏 😮 🎉) e lista de quem está na sala
+- Botão de embaralhar e duração de cada música e da fila toda
+- Prévia bonita do link no WhatsApp/Discord, mostrando o que está tocando na sala
+- Busca por nome e **importar playlist** (colando o link `youtube.com/playlist?list=...`, até 200 músicas). Os dois precisam de uma chave da API do YouTube
 
 ## Rodando
 
@@ -37,7 +39,7 @@ Sem configurar nada, você adiciona músicas colando o link do YouTube. Para pes
    $env:YOUTUBE_API_KEY="sua-chave"; npm start
    ```
 
-A cota grátis dá cerca de 100 buscas por dia.
+A cota grátis (10.000 unidades por dia) dá cerca de 100 buscas. Adicionar um vídeo custa 1 unidade, e importar uma playlist custa umas 2 unidades a cada 50 músicas.
 
 ## Como a sincronia funciona
 

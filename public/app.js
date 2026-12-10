@@ -14,7 +14,8 @@
     muteBtn: $('#muteBtn'), volume: $('#volume'),
     addForm: $('#addForm'), addInput: $('#addInput'), addBtn: $('#addBtn'), addError: $('#addError'),
     results: $('#results'), resultsList: $('#resultsList'), closeResults: $('#closeResults'),
-    queue: $('#queue'), queueCount: $('#queueCount'),
+    queue: $('#queue'), queueCount: $('#queueCount'), shuffleBtn: $('#shuffleBtn'),
+    reactions: $('#reactions'), reactLayer: $('#reactLayer'),
     messages: $('#messages'), chatForm: $('#chatForm'), chatInput: $('#chatInput'),
     toast: $('#toast'),
   };
@@ -73,6 +74,10 @@
     return (h ? `${h}:${String(m).padStart(2, '0')}` : m) + ':' + String(s).padStart(2, '0');
   };
   const serverNow = () => Date.now() + clockOffset;
+  const fmtTotal = (t) => {
+    const m = Math.round(t / 60);
+    return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}min` : `${m} min`;
+  };
 
   // Posição oficial da sala agora. Se updatedAt está no futuro, a música está "agendada"
   // para começar naquele instante: todos seguram em position até lá.
@@ -159,7 +164,7 @@
     loadYouTube();
     fetch('/api/config').then((r) => r.json()).then((c) => {
       searchEnabled = Boolean(c.search);
-      if (searchEnabled) els.addInput.placeholder = 'Pesquise uma música ou cole um link do YouTube';
+      if (searchEnabled) els.addInput.placeholder = 'Pesquise uma música ou cole um link de vídeo/playlist do YouTube';
     }).catch(() => {});
   }
 
@@ -204,6 +209,7 @@
   socket.on('state', setState);
   socket.on('users', renderUsers);
   socket.on('chat', addChat);
+  socket.on('react', showReaction);
 
   function setState(s) {
     const changed = !state || s.updatedAt !== state.updatedAt || s.playing !== state.playing;
@@ -499,7 +505,8 @@
     els.addBtn.disabled = false;
     if (!res || res.error) return showAddError(res?.error || 'Não deu para adicionar');
     els.addInput.value = '';
-    toast(next ? 'Vai tocar a seguir!' : hadCurrent ? 'Adicionada à fila!' : 'Tocando agora!');
+    if (res.added) toast(`Playlist “${res.playlist}”: ${res.added} músicas na fila${res.skipped ? ` (${res.skipped} não podem tocar aqui)` : ''}`);
+    else toast(next ? 'Vai tocar a seguir!' : hadCurrent ? 'Adicionada à fila!' : 'Tocando agora!');
   }
 
   async function search(q) {
@@ -516,7 +523,7 @@
             <img src="${esc(it.thumb)}" alt="" loading="lazy">
             <div class="meta">
               <div class="item-title" title="${esc(it.title)}">${esc(it.title)}</div>
-              <div class="sub">${esc(it.author)}</div>
+              <div class="sub">${esc([it.author, it.duration ? fmt(it.duration) : ''].filter(Boolean).join(' · '))}</div>
             </div>
             <div class="actions">
               <button class="icon-btn sm" data-add="${esc(it.videoId)}" title="Adicionar à fila">${ICONS.add}</button>
@@ -538,6 +545,37 @@
     if (b.dataset.next) addVideo(b.dataset.next, true);
   });
   els.closeResults.onclick = () => { els.results.hidden = true; };
+  els.shuffleBtn.onclick = () => socket.emit('shuffle');
+
+  // ---------------------------------------------------------------------------
+  // Reações: o emoji sobe flutuando por cima do vídeo para todo mundo
+  // ---------------------------------------------------------------------------
+  const REACTIONS = ['🔥', '😂', '❤️', '👏', '😮', '🎉'];
+  els.reactions.innerHTML = REACTIONS.map((e) => `<button class="react-btn" type="button" data-emoji="${e}" title="Reagir ${e}">${e}</button>`).join('');
+  els.reactions.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-emoji]');
+    if (b) socket.emit('react', { emoji: b.dataset.emoji });
+  });
+
+  function showReaction({ emoji, name, color }) {
+    if (els.app.hidden || els.reactLayer.childElementCount > 40) return;
+    const layer = els.reactLayer;
+    const el = document.createElement('div');
+    el.className = 'float';
+    el.style.left = `${8 + Math.random() * 80}%`;
+    el.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 80)}px`);
+    el.style.setProperty('--dy', `${-Math.round(layer.clientHeight * (0.55 + Math.random() * 0.3))}px`);
+    const e = document.createElement('span');
+    e.className = 'e';
+    e.textContent = emoji;
+    const n = document.createElement('span');
+    n.className = 'n';
+    n.textContent = name;
+    n.style.color = color;
+    el.append(e, n);
+    layer.appendChild(el);
+    el.addEventListener('animationend', () => el.remove());
+  }
 
   // ---------------------------------------------------------------------------
   // Renderização
@@ -558,7 +596,9 @@
 
   function renderQueue() {
     const q = state?.queue || [];
-    els.queueCount.textContent = q.length ? `(${q.length})` : '';
+    const total = q.reduce((sum, it) => sum + (it.duration || 0), 0);
+    els.queueCount.textContent = q.length ? `(${q.length}${total ? ` · ${fmtTotal(total)}` : ''})` : '';
+    els.shuffleBtn.hidden = q.length < 2;
     els.queue.innerHTML = q.length
       ? q.map((it, i) => `
         <div class="item">
@@ -566,7 +606,7 @@
           <img src="${esc(it.thumb)}" alt="" loading="lazy">
           <div class="meta">
             <div class="item-title" title="${esc(it.title)}">${esc(it.title)}</div>
-            <div class="sub">${esc([it.author, `por ${it.addedBy}`].filter(Boolean).join(' · '))}</div>
+            <div class="sub">${esc([it.duration ? fmt(it.duration) : '', it.author, `por ${it.addedBy}`].filter(Boolean).join(' · '))}</div>
           </div>
           <div class="actions">
             ${i > 0 ? `<button class="icon-btn sm" data-movenext="${esc(it.uid)}" title="Tocar a seguir">${ICONS.next}</button>` : ''}

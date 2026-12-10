@@ -14,27 +14,31 @@ const YT_KEY = process.env.YOUTUBE_API_KEY || '';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const app = express();
+app.set('trust proxy', true); // no Render o app fica atrás de um proxy: assim pegamos https e o domínio certos
 const server = http.createServer(app);
 const io = new Server(server);
-
-app.use(express.static(PUBLIC_DIR));
-app.get('/room/:id', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'index.html')));
-app.get('/api/config', (_req, res) => res.json({ search: Boolean(YT_KEY) }));
+const fs = require('fs');
 
 // ---------------------------------------------------------------------------
 // YouTube helpers
 // ---------------------------------------------------------------------------
 
-function parseVideoId(input) {
-  const s = String(input || '').trim();
-  if (/^[\w-]{11}$/.test(s)) return s;
-  let u;
+const parseUrl = (s) => {
   try {
-    u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    return new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
   } catch {
     return null;
   }
-  const host = u.hostname.replace(/^(www|m|music)\./, '');
+};
+const ytHost = (u) => u.hostname.replace(/^(www|m|music)\./, '');
+const YT_HOSTS = new Set(['youtube.com', 'youtube-nocookie.com', 'youtu.be']);
+
+function parseVideoId(input) {
+  const s = String(input || '').trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  const u = parseUrl(s);
+  if (!u) return null;
+  const host = ytHost(u);
   let id = null;
   if (host === 'youtu.be') {
     id = u.pathname.slice(1).split('/')[0];
@@ -48,10 +52,28 @@ function parseVideoId(input) {
   return id && /^[\w-]{11}$/.test(id) ? id : null;
 }
 
+// Link de playlist (youtube.com/playlist?list=...). Um link de vídeo que só "passa" por uma
+// playlist (watch?v=...&list=...) continua adicionando só aquele vídeo.
+function parsePlaylistId(input) {
+  const s = String(input || '').trim();
+  const u = parseUrl(s);
+  if (!u || !YT_HOSTS.has(ytHost(u))) return null;
+  const list = u.searchParams.get('list');
+  if (!list || !/^[\w-]{10,64}$/.test(list)) return null;
+  if (u.pathname !== '/playlist' && parseVideoId(s)) return null;
+  return list;
+}
+
+// "PT4M13S" -> 253
+function parseIsoDuration(s) {
+  const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(s || '');
+  if (!m) return 0;
+  return (+m[1] || 0) * 86400 + (+m[2] || 0) * 3600 + (+m[3] || 0) * 60 + (+m[4] || 0);
+}
+
 const metaCache = new Map();
 
 // Vídeos que já deram erro de "não pode tocar fora do YouTube": somem da busca e são recusados.
-const fs = require('fs');
 const BLOCKED_FILE = path.join(__dirname, 'blocked.json');
 const blocked = new Map(); // videoId -> título
 try {
@@ -63,28 +85,76 @@ function blockVideo(id, title) {
   fs.writeFile(BLOCKED_FILE, JSON.stringify(Object.fromEntries(blocked), null, 2), () => {});
 }
 
+async function ytApi(endpoint, params) {
+  const qs = new URLSearchParams({ ...params, key: YT_KEY });
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/${endpoint}?${qs}`, { signal: AbortSignal.timeout(8000) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data?.error?.message || `YouTube API ${r.status}`);
+  return data;
+}
+
+// Detalhes de até 50 vídeos por chamada (custa 1 unidade da cota):
+// título, canal, duração e se o dono deixa tocar fora do YouTube.
+async function fetchVideoDetails(ids) {
+  const out = new Map();
+  for (let i = 0; i < ids.length; i += 50) {
+    const data = await ytApi('videos', { part: 'snippet,contentDetails,status', id: ids.slice(i, i + 50).join(','), maxResults: '50' });
+    for (const v of data.items || []) {
+      const meta = {
+        title: v.snippet?.title || `Vídeo ${v.id}`,
+        author: v.snippet?.channelTitle || '',
+        duration: parseIsoDuration(v.contentDetails?.duration),
+        embeddable: v.status?.embeddable !== false,
+        live: v.snippet?.liveBroadcastContent === 'live',
+      };
+      metaCache.set(v.id, meta);
+      out.set(v.id, meta);
+    }
+  }
+  return out;
+}
+
 async function fetchMeta(id) {
   if (metaCache.has(id)) return metaCache.get(id);
+  if (YT_KEY) {
+    try {
+      const m = (await fetchVideoDetails([id])).get(id);
+      return m || { error: 'Vídeo não encontrado (privado ou removido?)' };
+    } catch (e) {
+      log('[api] falhou, usando oEmbed:', e.message);
+    }
+  }
+  // Sem chave da API: oEmbed (sem duração).
   try {
     const target = encodeURIComponent(`https://www.youtube.com/watch?v=${id}`);
-    const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${target}`, {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (r.status === 401 || r.status === 403) {
-      return { error: 'Esse vídeo não permite ser tocado fora do YouTube 😕' };
-    }
-    if (r.status === 400 || r.status === 404) {
-      return { error: 'Vídeo não encontrado (privado ou removido?)' };
-    }
+    const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${target}`, { signal: AbortSignal.timeout(5000) });
+    if (r.status === 401 || r.status === 403) return { error: 'Esse vídeo não permite ser tocado fora do YouTube 😕' };
+    if (r.status === 400 || r.status === 404) return { error: 'Vídeo não encontrado (privado ou removido?)' };
     if (!r.ok) throw new Error(`oembed ${r.status}`);
     const d = await r.json();
-    const meta = { title: d.title || `Vídeo ${id}`, author: d.author_name || '' };
+    const meta = { title: d.title || `Vídeo ${id}`, author: d.author_name || '', duration: 0 };
     metaCache.set(id, meta);
     return meta;
   } catch {
     // Sem internet no servidor ou YouTube instável: adiciona assim mesmo.
-    return { title: `Vídeo ${id}`, author: '' };
+    return { title: `Vídeo ${id}`, author: '', duration: 0 };
   }
+}
+
+// Lê até "limit" vídeos de uma playlist pública (50 por chamada).
+async function fetchPlaylist(listId, limit) {
+  const p = await ytApi('playlists', { part: 'snippet', id: listId });
+  if (!p.items?.length) {
+    return { error: 'Playlist não encontrada. Ela precisa ser pública ou não listada.' };
+  }
+  const ids = [];
+  let pageToken;
+  do {
+    const data = await ytApi('playlistItems', { part: 'contentDetails', playlistId: listId, maxResults: '50', ...(pageToken && { pageToken }) });
+    for (const it of data.items || []) if (it.contentDetails?.videoId) ids.push(it.contentDetails.videoId);
+    pageToken = data.nextPageToken;
+  } while (pageToken && ids.length < limit);
+  return { title: p.items[0].snippet?.title || 'sem nome', ids: ids.slice(0, limit) };
 }
 
 const decodeEntities = (s) =>
@@ -95,36 +165,72 @@ const decodeEntities = (s) =>
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>');
 
+// ---------------------------------------------------------------------------
+// Páginas (com prévia do link para WhatsApp/Discord) e API
+// ---------------------------------------------------------------------------
+
+const INDEX_HTML = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+const escAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Monta as meta tags Open Graph. No link de uma sala, a prévia mostra o que está tocando.
+function renderIndex(req, roomId) {
+  const origin = `${req.protocol}://${req.get('host')}`;
+  const room = roomId ? rooms.get(roomId) : null;
+  const cur = room?.current;
+  let title = 'TrueJam: ouça YouTube junto com seus amigos';
+  let desc = 'Crie uma sala, mande o link e ouçam a mesma música no mesmo segundo. Fila compartilhada, chat e reações.';
+  let image = `${origin}/og.png`;
+  if (roomId) {
+    title = `🎧 Bora ouvir junto? Jam ${roomId} no TrueJam`;
+    const n = room ? room.users.size : 0;
+    desc = cur
+      ? `Tocando agora: ${cur.title}${n ? ` · ${n} ${n === 1 ? 'pessoa ouvindo' : 'pessoas ouvindo'}` : ''}`
+      : 'Entre na jam e ouça YouTube sincronizado com a galera.';
+    if (cur) image = `https://i.ytimg.com/vi/${cur.videoId}/hqdefault.jpg`;
+  }
+  const url = origin + (roomId ? `/room/${roomId}` : '/');
+  const tags = [
+    `<meta name="description" content="${escAttr(desc)}">`,
+    '<meta property="og:type" content="website">',
+    '<meta property="og:site_name" content="TrueJam">',
+    `<meta property="og:title" content="${escAttr(title)}">`,
+    `<meta property="og:description" content="${escAttr(desc)}">`,
+    `<meta property="og:url" content="${escAttr(url)}">`,
+    `<meta property="og:image" content="${escAttr(image)}">`,
+    '<meta name="twitter:card" content="summary_large_image">',
+    '<meta name="theme-color" content="#8b5cf6">',
+  ].join('\n  ');
+  return INDEX_HTML.replace('<!--OG-->', tags);
+}
+
+app.get('/', (req, res) => res.type('html').send(renderIndex(req)));
+app.get('/room/:id', (req, res) => res.type('html').send(renderIndex(req, String(req.params.id).toLowerCase())));
+app.use(express.static(PUBLIC_DIR, { index: false }));
+app.get('/api/config', (_req, res) => res.json({ search: Boolean(YT_KEY) }));
+
 app.get('/api/search', async (req, res) => {
   if (!YT_KEY) return res.status(501).json({ error: 'Busca desativada (sem YOUTUBE_API_KEY)' });
   const q = String(req.query.q || '').trim().slice(0, 100);
   if (!q) return res.json({ items: [] });
   try {
-    const params = new URLSearchParams({
-      part: 'snippet',
-      type: 'video',
-      videoEmbeddable: 'true',
-      maxResults: '20',
-      q,
-      key: YT_KEY,
-    });
-    const r = await fetch(`https://www.googleapis.com/youtube/v3/search?${params}`, {
-      signal: AbortSignal.timeout(8000),
-    });
-    const data = await r.json();
-    if (!r.ok) return res.status(502).json({ error: data?.error?.message || 'Falha na busca' });
+    const data = await ytApi('search', { part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '20', q });
+    const found = (data.items || []).filter((it) => it.id?.videoId && !blocked.has(it.id.videoId));
+    // Mais 1 unidade de cota para saber a duração e confirmar que dá para tocar aqui.
+    const details = await fetchVideoDetails(found.map((it) => it.id.videoId)).catch(() => new Map());
     res.json({
-      items: (data.items || [])
-        .filter((it) => it.id && it.id.videoId && !blocked.has(it.id.videoId))
+      items: found
+        .filter((it) => details.get(it.id.videoId)?.embeddable !== false)
         .slice(0, 10)
         .map((it) => ({
           videoId: it.id.videoId,
           title: decodeEntities(it.snippet.title),
           author: decodeEntities(it.snippet.channelTitle),
           thumb: `https://i.ytimg.com/vi/${it.id.videoId}/mqdefault.jpg`,
+          duration: details.get(it.id.videoId)?.duration || 0,
         })),
     });
-  } catch {
+  } catch (e) {
+    log('[busca] erro:', e.message);
     res.status(502).json({ error: 'Falha na busca' });
   }
 });
@@ -247,6 +353,50 @@ function restoreRoom(room, data) {
   return true;
 }
 
+function makeItem(videoId, meta, addedBy) {
+  return {
+    uid: uid(),
+    videoId,
+    title: meta.title,
+    author: meta.author,
+    thumb: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+    addedBy,
+    duration: meta.duration || 0,
+  };
+}
+
+async function importPlaylist(room, user, listId, next) {
+  if (!YT_KEY) return { error: 'Importar playlist precisa da chave da API do YouTube (YOUTUBE_API_KEY).' };
+  const space = MAX_QUEUE - room.queue.length;
+  if (space <= 0) return { error: 'A fila está cheia' };
+  try {
+    const pl = await fetchPlaylist(listId, Math.min(space, 200));
+    if (pl.error) return pl;
+    const ids = [...new Set(pl.ids)].filter((id) => !blocked.has(id));
+    const details = await fetchVideoDetails(ids);
+    const items = ids
+      .filter((id) => details.get(id)?.embeddable && !details.get(id).live)
+      .map((id) => makeItem(id, details.get(id), user.name));
+    if (!items.length) return { error: 'Nenhuma música dessa playlist pode tocar fora do YouTube 😕' };
+    if (next) room.queue.unshift(...items);
+    else room.queue.push(...items);
+    const skipped = ids.length - items.length; // repetidas não contam como puladas
+    log(`[sala ${room.id}] ${user.name} importou playlist "${pl.title}" (${items.length} ok, ${skipped} puladas)`);
+    pushChat(room, {
+      type: 'system',
+      text: `${user.name} importou a playlist “${pl.title}” (${items.length} músicas${skipped ? `, ${skipped} não podem tocar aqui` : ''})`,
+    });
+    if (!room.current) startNext(room);
+    else broadcastState(room);
+    return { ok: true, playlist: pl.title, added: items.length, skipped };
+  } catch (e) {
+    log('[playlist] erro:', e.message);
+    return { error: 'Não consegui ler essa playlist. Ela é pública?' };
+  }
+}
+
+const REACTIONS = ['🔥', '😂', '❤️', '👏', '😮', '🎉'];
+
 function pickColor(room) {
   const used = new Set([...room.users.values()].map((u) => u.color));
   return COLORS.find((c) => !used.has(c)) || COLORS[room.users.size % COLORS.length];
@@ -263,6 +413,7 @@ io.on('connection', (socket) => {
   const reply = (cb, data) => typeof cb === 'function' && cb(data);
   const chatLimit = rateLimiter(5, 5000);
   const addLimit = rateLimiter(8, 10000);
+  const reactLimit = rateLimiter(8, 3000);
   const inRoom = (fn) => (data = {}, cb) => {
     if (!room || !user) {
       log('[aviso] comando de quem não está em sala', socket.id);
@@ -298,34 +449,35 @@ io.on('connection', (socket) => {
   });
 
   socket.on('add', inRoom(async ({ input, next }, cb) => {
-    const videoId = parseVideoId(input);
-    log(`[sala ${room.id}] ${user.name} adicionou: ${String(input).slice(0, 120)} -> ${videoId || 'link inválido'}`);
-    if (!videoId) return reply(cb, { error: 'Cole um link válido do YouTube' });
     if (!addLimit()) return reply(cb, { error: 'Calma! Muitas músicas de uma vez, espera uns segundos.' });
-    if (room.queue.length >= MAX_QUEUE) return reply(cb, { error: 'A fila está cheia' });
+    const r = room;
+    const u = user;
+
+    const listId = parsePlaylistId(input);
+    if (listId) return reply(cb, await importPlaylist(r, u, listId, Boolean(next)));
+
+    const videoId = parseVideoId(input);
+    log(`[sala ${r.id}] ${u.name} adicionou: ${String(input).slice(0, 120)} -> ${videoId || 'link inválido'}`);
+    if (!videoId) return reply(cb, { error: 'Cole um link válido do YouTube (de um vídeo ou de uma playlist)' });
+    if (r.queue.length >= MAX_QUEUE) return reply(cb, { error: 'A fila está cheia' });
     if (blocked.has(videoId)) {
       return reply(cb, { error: 'Esse vídeo já foi bloqueado antes (o dono não deixa tocar fora do YouTube). Procure outro upload da mesma música.' });
     }
 
-    const r = room;
     const meta = await fetchMeta(videoId);
     if (meta.error) {
       log(`[sala ${r.id}] recusado: ${meta.error}`);
       return reply(cb, { error: meta.error });
     }
+    if (meta.embeddable === false) {
+      blockVideo(videoId, meta.title);
+      return reply(cb, { error: 'Esse vídeo não permite ser tocado fora do YouTube 😕 Procure outro upload da mesma música.' });
+    }
 
-    const item = {
-      uid: uid(),
-      videoId,
-      title: meta.title,
-      author: meta.author,
-      thumb: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
-      addedBy: user.name,
-      duration: 0,
-    };
+    const item = makeItem(videoId, meta, u.name);
     if (next) r.queue.unshift(item);
     else r.queue.push(item);
-    pushChat(r, { type: 'system', text: `${user.name} adicionou “${item.title}”${next ? ' para tocar a seguir' : ''}` });
+    pushChat(r, { type: 'system', text: `${u.name} adicionou “${item.title}”${next ? ' para tocar a seguir' : ''}` });
 
     if (!r.current) startNext(r);
     else broadcastState(r);
@@ -373,6 +525,22 @@ io.on('connection', (socket) => {
     const [item] = room.queue.splice(i, 1);
     room.queue.unshift(item);
     broadcastState(room);
+  }));
+
+  socket.on('shuffle', inRoom(() => {
+    const q = room.queue;
+    if (q.length < 2) return;
+    for (let i = q.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [q[i], q[j]] = [q[j], q[i]];
+    }
+    pushChat(room, { type: 'system', text: `${user.name} embaralhou a fila 🔀` });
+    broadcastState(room);
+  }));
+
+  socket.on('react', inRoom(({ emoji }) => {
+    if (!REACTIONS.includes(emoji) || !reactLimit()) return;
+    io.to(room.id).emit('react', { emoji, name: user.name, color: user.color });
   }));
 
   socket.on('remove', inRoom(({ uid: itemUid }) => {

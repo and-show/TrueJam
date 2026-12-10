@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TrueJam</title>
+  <!--OG-->
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎧</text></svg>">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -56,9 +57,10 @@
           <div id="emptyPlayer" class="empty">
             <div>
               <div class="empty-icon">🎶</div>
-              <p>Nada tocando ainda.<br>Cole um link do YouTube aí embaixo para começar a jam!</p>
+              <p>Nada tocando ainda.<br>Pesquise uma música ou cole um link (de vídeo ou playlist) aí embaixo!</p>
             </div>
           </div>
+          <div id="reactLayer" class="react-layer"></div>
           <button id="unlockBtn" class="unlock" hidden>🔊 Clique para entrar no som</button>
         </div>
 
@@ -79,8 +81,10 @@
           <input id="volume" type="range" min="0" max="100" value="80" class="vol" aria-label="Volume">
         </div>
 
+        <div id="reactions" class="reactions" aria-label="Reações"></div>
+
         <form id="addForm" class="add">
-          <input id="addInput" class="field" placeholder="Cole um link do YouTube" autocomplete="off">
+          <input id="addInput" class="field" placeholder="Cole um link do YouTube (vídeo ou playlist)" autocomplete="off">
           <button id="addBtn" class="btn primary" type="submit">Adicionar</button>
         </form>
         <p id="addError" class="add-error" hidden></p>
@@ -96,6 +100,7 @@
         <section class="panel">
           <div class="panel-head">
             <h2>Fila <span id="queueCount" class="count"></span></h2>
+            <button id="shuffleBtn" class="btn pill" type="button" hidden>🔀 Embaralhar</button>
           </div>
           <div id="queue"></div>
         </section>
