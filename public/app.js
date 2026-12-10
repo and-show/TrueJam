@@ -49,6 +49,7 @@
   let reportedDuration = false;
   let wantPlaySince = 0;
   let seeking = false;
+  let erroredUid = null; // música que deu erro só neste navegador (não fica tentando tocar)
 
   // Motor de sincronia
   let rate = 1; // velocidade atual (1.05 / 0.95 para corrigir diferenças pequenas sem pular)
@@ -163,7 +164,11 @@
   }
 
   async function doJoin() {
-    const res = await emit('join', { roomId, name: myName });
+    // Se o servidor reiniciou (nova versão, etc.), manda o que estava tocando para a sala voltar igual.
+    const restore = state && (state.current || state.queue.length)
+      ? { current: state.current, queue: state.queue, playing: state.playing, position: expectedPos() }
+      : undefined;
+    const res = await emit('join', { roomId, name: myName, restore });
     if (!res || res.error) return toast(res?.error || 'Não deu para entrar na sala');
     me = res.me;
     els.messages.innerHTML = '';
@@ -243,7 +248,14 @@
           }
         },
         onError: (e) => {
-          if (loadedUid) socket.emit('playerError', { uid: loadedUid, code: e.data });
+          if (!loadedUid || erroredUid === loadedUid) return;
+          erroredUid = loadedUid;
+          els.unlockBtn.hidden = true;
+          socket.emit('playerError', { uid: loadedUid, code: e.data });
+          // Se os outros conseguirem tocar, a música segue para eles; só este navegador fica de fora.
+          showAddError(e.data === 101 || e.data === 150
+            ? 'Essa música não abriu no seu navegador. Se ninguém da sala conseguir, ela é pulada. No Brave, desligar os Shields (ícone do leão) para este site costuma resolver.'
+            : 'Essa música não abriu no seu navegador. Tente recarregar a página (Ctrl+F5).');
         },
       },
     });
@@ -259,6 +271,7 @@
     }
     if (cur.uid !== loadedUid) {
       loadedUid = cur.uid;
+      if (erroredUid) { erroredUid = null; showAddError(''); }
       reportedDuration = false;
       wantPlaySince = 0;
       resetCorrection();
@@ -307,7 +320,7 @@
   //  - diferença grande (> 1s): pula direto pro ponto certo (com compensação aprendida do buffer)
   //  - diferença pequena (> 40ms): acelera/desacelera 5–10% até alcançar (inaudível, sem travadas)
   function syncTick() {
-    if (!playerReady || !state?.current || loadedUid !== state.current.uid) return;
+    if (!playerReady || !state?.current || loadedUid !== state.current.uid || erroredUid === loadedUid) return;
     const S = YT.PlayerState;
     const ps = player.getPlayerState();
     const exp = expectedPos();
@@ -556,6 +569,7 @@
             <div class="sub">${esc([it.author, `por ${it.addedBy}`].filter(Boolean).join(' · '))}</div>
           </div>
           <div class="actions">
+            ${i > 0 ? `<button class="icon-btn sm" data-movenext="${esc(it.uid)}" title="Tocar a seguir">${ICONS.next}</button>` : ''}
             <button class="icon-btn sm" data-playnow="${esc(it.uid)}" title="Tocar agora">${ICONS.playNow}</button>
             <button class="icon-btn sm" data-remove="${esc(it.uid)}" title="Remover">${ICONS.remove}</button>
           </div>
@@ -567,6 +581,7 @@
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.playnow) socket.emit('playNow', { uid: b.dataset.playnow });
+    if (b.dataset.movenext) socket.emit('moveNext', { uid: b.dataset.movenext });
     if (b.dataset.remove) socket.emit('remove', { uid: b.dataset.remove });
   });
 

@@ -172,8 +172,9 @@ function setPlayback(room, playing, position, delayMs = 0) {
 }
 
 function publicState(room) {
+  const current = room.current && { ...room.current, errorReports: undefined };
   return {
-    current: room.current,
+    current,
     queue: room.queue,
     playing: room.playing,
     position: room.position,
@@ -199,6 +200,53 @@ function startNext(room) {
   broadcastState(room);
 }
 
+// Limite simples por conexão: no máximo "max" ações a cada "windowMs".
+function rateLimiter(max, windowMs) {
+  const hits = [];
+  return () => {
+    const now = Date.now();
+    while (hits.length && now - hits[0] > windowMs) hits.shift();
+    if (hits.length >= max) return false;
+    hits.push(now);
+    return true;
+  };
+}
+
+const MAX_ROOMS = 500;
+const MAX_USERS_PER_ROOM = 50;
+const MAX_QUEUE = 300;
+
+// Item de fila vindo de um cliente (restauração depois de reiniciar): só aceita campos conhecidos.
+function sanitizeItem(it) {
+  if (!it || typeof it !== 'object') return null;
+  const videoId = String(it.videoId || '');
+  if (!/^[\w-]{11}$/.test(videoId) || blocked.has(videoId)) return null;
+  return {
+    uid: /^[a-f0-9]{12}$/.test(it.uid) ? it.uid : uid(),
+    videoId,
+    title: clean(it.title, 200) || `Vídeo ${videoId}`,
+    author: clean(it.author, 100),
+    thumb: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+    addedBy: clean(it.addedBy, 24) || 'Alguém',
+    duration: Number.isFinite(it.duration) && it.duration > 0 ? it.duration : 0,
+  };
+}
+
+// Quando o servidor reinicia (ex.: nova versão no Render), a memória zera. O primeiro
+// cliente que reconecta manda o que tinha na tela e a sala volta de onde estava.
+function restoreRoom(room, data) {
+  if (!data || typeof data !== 'object') return false;
+  const current = sanitizeItem(data.current);
+  const queue = (Array.isArray(data.queue) ? data.queue : []).slice(0, MAX_QUEUE).map(sanitizeItem).filter(Boolean);
+  if (!current && !queue.length) return false;
+  room.current = current;
+  room.queue = queue;
+  const pos = Number.isFinite(data.position) ? data.position : 0;
+  if (current) setPlayback(room, Boolean(data.playing), pos, START_DELAY.firstSong);
+  else startNext(room);
+  return true;
+}
+
 function pickColor(room) {
   const used = new Set([...room.users.values()].map((u) => u.color));
   return COLORS.find((c) => !used.has(c)) || COLORS[room.users.size % COLORS.length];
@@ -213,6 +261,8 @@ io.on('connection', (socket) => {
   let user = null;
 
   const reply = (cb, data) => typeof cb === 'function' && cb(data);
+  const chatLimit = rateLimiter(5, 5000);
+  const addLimit = rateLimiter(8, 10000);
   const inRoom = (fn) => (data = {}, cb) => {
     if (!room || !user) {
       log('[aviso] comando de quem não está em sala', socket.id);
@@ -228,8 +278,15 @@ io.on('connection', (socket) => {
     if (!/^[a-z0-9-]{3,32}$/.test(roomId)) return reply(cb, { error: 'Código de sala inválido' });
     if (room) leave();
 
-    room = rooms.get(roomId) || createRoom(roomId);
+    const existing = rooms.get(roomId);
+    if (!existing && rooms.size >= MAX_ROOMS) return reply(cb, { error: 'O servidor está cheio agora. Tente de novo mais tarde.' });
+    if (existing && existing.users.size >= MAX_USERS_PER_ROOM) return reply(cb, { error: 'Essa sala está lotada.' });
+
+    room = existing || createRoom(roomId);
     room.emptySince = null;
+    if (!room.current && !room.queue.length && data.restore && restoreRoom(room, data.restore)) {
+      log(`[sala ${roomId}] restaurada depois de reinício (${room.queue.length + (room.current ? 1 : 0)} músicas)`);
+    }
     user = { id: socket.id, name: clean(data.name, 24) || 'Anônimo', color: pickColor(room) };
     room.users.set(socket.id, user);
     socket.join(roomId);
@@ -244,7 +301,8 @@ io.on('connection', (socket) => {
     const videoId = parseVideoId(input);
     log(`[sala ${room.id}] ${user.name} adicionou: ${String(input).slice(0, 120)} -> ${videoId || 'link inválido'}`);
     if (!videoId) return reply(cb, { error: 'Cole um link válido do YouTube' });
-    if (room.queue.length >= 300) return reply(cb, { error: 'A fila está cheia' });
+    if (!addLimit()) return reply(cb, { error: 'Calma! Muitas músicas de uma vez, espera uns segundos.' });
+    if (room.queue.length >= MAX_QUEUE) return reply(cb, { error: 'A fila está cheia' });
     if (blocked.has(videoId)) {
       return reply(cb, { error: 'Esse vídeo já foi bloqueado antes (o dono não deixa tocar fora do YouTube). Procure outro upload da mesma música.' });
     }
@@ -309,6 +367,14 @@ io.on('connection', (socket) => {
     startNext(room);
   }));
 
+  socket.on('moveNext', inRoom(({ uid: itemUid }) => {
+    const i = room.queue.findIndex((q) => q.uid === itemUid);
+    if (i <= 0) return;
+    const [item] = room.queue.splice(i, 1);
+    room.queue.unshift(item);
+    broadcastState(room);
+  }));
+
   socket.on('remove', inRoom(({ uid: itemUid }) => {
     const before = room.queue.length;
     room.queue = room.queue.filter((q) => q.uid !== itemUid);
@@ -330,10 +396,17 @@ io.on('connection', (socket) => {
     startNext(room);
   }));
 
+  // Um navegador com problema (ex.: Brave com Shields) não deve pular a música para todos:
+  // só pula — e bloqueia para sempre — quando todo mundo na sala relatar erro.
   socket.on('playerError', inRoom(({ uid: itemUid, code }) => {
     if (!room.current || room.current.uid !== itemUid) return;
-    log(`[sala ${room.id}] player deu erro ${code} em "${room.current.title}"`);
-    if (code === 100 || code === 101 || code === 150) blockVideo(room.current.videoId, room.current.title);
+    const cur = room.current;
+    cur.errorReports = cur.errorReports || new Set();
+    cur.errorReports.add(socket.id);
+    const reports = [...cur.errorReports].filter((id) => room.users.has(id)).length;
+    log(`[sala ${room.id}] ${user.name}: player deu erro ${code} em "${cur.title}" (${reports}/${room.users.size})`);
+    if (reports < room.users.size) return;
+    if (code === 100 || code === 101 || code === 150) blockVideo(cur.videoId, cur.title);
     const reason = code === 101 || code === 150
       ? 'foi bloqueado pelo dono para tocar fora do YouTube. Tente outro upload da mesma música (ex.: versão “lyrics” ou de outro canal)'
       : 'não pôde ser reproduzido';
@@ -343,7 +416,7 @@ io.on('connection', (socket) => {
 
   socket.on('chat', inRoom(({ text }) => {
     const t = clean(text, 500);
-    if (!t) return;
+    if (!t || !chatLimit()) return;
     pushChat(room, { type: 'user', name: user.name, color: user.color, text: t });
   }));
 

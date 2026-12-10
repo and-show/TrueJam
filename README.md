@@ -3,7 +3,7 @@
 Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma Jam do Spotify.
 
 - Salas com link de convite
-- Fila compartilhada: qualquer um adiciona, remove ou toca agora
+- Fila compartilhada: qualquer um adiciona, remove, toca agora ou põe para tocar a seguir
 - Play, pause, pular e avançar valem para todo mundo
 - Chat e lista de quem está na sala
 - Busca por nome (opcional, precisa de uma chave da API do YouTube)
@@ -43,15 +43,24 @@ A cota grátis dá cerca de 100 buscas por dia.
 
 - O **servidor** é quem manda. Para cada sala ele guarda a música atual, se está tocando e a posição num instante do relógio dele.
 - Cada navegador mede a diferença entre o próprio relógio e o do servidor, no estilo NTP. Com isso calcula onde a música *deveria* estar agora.
-- Uma vez por segundo o navegador compara o player com essa posição. Se a diferença passar de 1 segundo, ele corrige.
+- Cada música nova (e cada play ou avanço) é **agendada** para começar alguns instantes depois. Assim todo mundo carrega antes e começa no mesmo momento.
+- 4 vezes por segundo o navegador compara o player com essa posição. Diferenças pequenas (acima de 40ms) são corrigidas acelerando ou desacelerando 5–10%, o que não dá para ouvir. Só quando passa de 1 segundo ele pula direto para o ponto certo.
 - Os controles do YouTube ficam escondidos e todo comando (play, pause, avançar) passa pelo servidor. Por isso ninguém sai de sincronia sem querer.
 - Quando a música acaba, o próximo item da fila começa para todos.
 
+## Publicado no Render
+
+O `render.yaml` já descreve o serviço (plano grátis, região Virginia). Para criar: **New + → Blueprint**, escolha este repositório e preencha `YOUTUBE_API_KEY`. Cada push na `main` publica uma versão nova sozinho.
+
+No plano grátis, depois de 15 minutos sem ninguém o servidor dorme, e o primeiro acesso demora cerca de 1 minuto.
+
 ## Limitações
 
-- Alguns vídeos (vários clipes oficiais de gravadoras) não permitem tocar fora do YouTube. Esses são pulados automaticamente.
+- Alguns vídeos (vários clipes oficiais de gravadoras) não permitem tocar fora do YouTube. Quem tiver o erro recebe um aviso. A música só é pulada se **todo mundo** da sala tiver o erro, e aí ela entra em `blocked.json` e some da busca. Assim, um navegador com problema (ex.: Brave com Shields) não pula a música para os outros.
 - O navegador pode bloquear som automático. Se aparecer **"🔊 Clique para entrar no som"**, é só clicar.
-- As salas ficam na memória: se o servidor reiniciar, elas somem. Salas vazias são apagadas depois de 30 minutos.
+- As salas ficam na memória. Se o servidor reiniciar com gente conectada (ex.: nova versão), o primeiro que reconectar devolve a fila e a música para a sala. Salas vazias são apagadas depois de 30 minutos.
+- No Render grátis o disco é temporário, então `blocked.json` zera quando o servidor reinicia.
+- Limites contra abuso: 5 mensagens a cada 5s, 8 músicas a cada 10s, 50 pessoas por sala e 500 salas.
 - Todo mundo na sala controla tudo. Não existe "dono" da sala.
 
 ## Estrutura
