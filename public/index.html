@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TrueJam</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎧</text></svg>">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+  <!-- Tela inicial -->
+  <div id="landing" class="landing">
+    <div class="card">
+      <h1 class="logo">True<span>Jam</span></h1>
+      <p class="tag">Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo.</p>
+
+      <label>Seu nome
+        <input id="nameInput" class="field" maxlength="24" placeholder="Como te chamam?" autocomplete="nickname">
+      </label>
+
+      <div id="joinExisting" hidden>
+        <button id="joinBtn" class="btn primary w100">Entrar na jam <b id="joinCode"></b></button>
+        <a href="/" class="small-link">ou criar uma jam nova</a>
+      </div>
+
+      <div id="createBox">
+        <button id="createBtn" class="btn primary w100">Criar uma jam</button>
+        <div class="or">ou entre em uma</div>
+        <div class="row">
+          <input id="codeInput" class="field" placeholder="Código ou link da sala">
+          <button id="codeBtn" class="btn">Entrar</button>
+        </div>
+      </div>
+
+      <p id="landingError" class="error"></p>
+    </div>
+  </div>
+
+  <!-- Sala -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <a href="/" class="logo small">True<span>Jam</span></a>
+      <div class="roominfo">
+        Sala <b id="roomCode"></b>
+        <button id="copyBtn" class="btn pill primary">Copiar convite</button>
+      </div>
+      <div class="users" id="users"></div>
+    </header>
+
+    <div class="layout">
+      <main class="stage">
+        <div class="player-wrap">
+          <div id="player"></div>
+          <div class="shield"></div>
+          <div id="emptyPlayer" class="empty">
+            <div>
+              <div class="empty-icon">🎶</div>
+              <p>Nada tocando ainda.<br>Cole um link do YouTube aí embaixo para começar a jam!</p>
+            </div>
+          </div>
+          <button id="unlockBtn" class="unlock" hidden>🔊 Clique para entrar no som</button>
+        </div>
+
+        <div class="now">
+          <div class="meta">
+            <div id="nowTitle" class="now-title">—</div>
+            <div id="nowSub" class="sub"></div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button id="playBtn" class="icon-btn big" title="Tocar / pausar"></button>
+          <button id="skipBtn" class="icon-btn" title="Pular"></button>
+          <span id="curTime" class="time">0:00</span>
+          <input id="seek" type="range" min="0" max="1000" value="0" class="seek" aria-label="Posição">
+          <span id="durTime" class="time">0:00</span>
+          <button id="muteBtn" class="icon-btn ghost" title="Mudo"></button>
+          <input id="volume" type="range" min="0" max="100" value="80" class="vol" aria-label="Volume">
+        </div>
+
+        <form id="addForm" class="add">
+          <input id="addInput" class="field" placeholder="Cole um link do YouTube" autocomplete="off">
+          <button id="addBtn" class="btn primary" type="submit">Adicionar</button>
+        </form>
+        <p id="addError" class="add-error" hidden></p>
+
+        <div id="results" class="panel results" hidden>
+          <div class="panel-head">
+            <h2>Resultados</h2>
+            <button id="closeResults" class="btn pill" type="button">Fechar</button>
+          </div>
+          <div id="resultsList"></div>
+        </div>
+
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Fila <span id="queueCount" class="count"></span></h2>
+          </div>
+          <div id="queue"></div>
+        </section>
+      </main>
+
+      <aside class="panel chat">
+        <div class="panel-head"><h2>Chat</h2></div>
+        <div id="messages" class="messages"></div>
+        <form id="chatForm" class="chat-form">
+          <input id="chatInput" class="field" placeholder="Manda uma mensagem…" maxlength="500" autocomplete="off">
+          <button class="btn primary" type="submit">Enviar</button>
+        </form>
+      </aside>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

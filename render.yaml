@@ -1,0 +1,16 @@
+# Configuração do Render (Blueprint): https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: truejam
+    runtime: node
+    plan: free
+    region: virginia # a região do Render mais perto do Brasil
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # A chave fica só no painel do Render (o Render pede o valor na criação).
+      - key: YOUTUBE_API_KEY
+        sync: false
