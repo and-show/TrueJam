@@ -50,6 +50,9 @@
 
   <!-- Sala -->
   <div id="app" class="app" hidden>
+    <div id="connBanner" class="conn-banner" hidden role="status">
+      <span class="spinner"></span> <span id="connText">Conexão perdida. Reconectando…</span>
+    </div>
     <header class="topbar">
       <a href="/" class="logo small">True<span>Jam</span></a>
       <div class="roominfo">
@@ -80,6 +83,7 @@
             <div id="nowTitle" class="now-title">—</div>
             <div id="nowSub" class="sub"></div>
           </div>
+          <span id="syncPill" class="sync-pill" data-s="wait" hidden><i></i><span id="syncText">Sincronizando…</span></span>
         </div>
 
         <div class="controls">
@@ -115,10 +119,14 @@
 
         <section class="panel" id="queuePanel">
           <div class="panel-head">
-            <h2>Fila <span id="queueCount" class="count"></span></h2>
-            <button id="shuffleBtn" class="btn pill" type="button" hidden>🔀 Embaralhar</button>
+            <div class="seg" role="tablist">
+              <button class="seg-btn active" data-view="queue" role="tab">Próximas <span id="queueCount" class="count"></span></button>
+              <button class="seg-btn" data-view="history" role="tab">Tocadas</button>
+            </div>
+            <button id="shuffleBtn" class="btn pill" type="button" title="Embaralhar a fila" hidden>🔀<span class="lbl"> Embaralhar</span></button>
           </div>
           <div id="queue"></div>
+          <div id="history" hidden></div>
         </section>
       </main>
 

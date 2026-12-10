@@ -255,6 +255,9 @@ function createRoom(id) {
     position: 0, // segundos, no instante updatedAt
     updatedAt: Date.now(),
     chat: [],
+    history: [], // últimas músicas tocadas (mais recente primeiro)
+    skipVotes: new Set(), // ids de quem votou para pular a música atual
+    removed: new Map(), // uid -> { item, index, at }: para o "Desfazer"
     emptySince: null,
   };
   rooms.set(id, room);
@@ -277,11 +280,20 @@ function setPlayback(room, playing, position, delayMs = 0) {
   room.updatedAt = Date.now() + (playing ? delayMs : 0);
 }
 
+// Para pular é preciso metade da sala (com 1 ou 2 pessoas, 1 voto basta).
+const neededVotes = (room) => Math.max(1, Math.ceil(room.users.size / 2));
+function skipInfo(room) {
+  const voters = [...room.skipVotes].filter((id) => room.users.has(id));
+  return { votes: voters.length, needed: neededVotes(room), voters };
+}
+
 function publicState(room) {
   const current = room.current && { ...room.current, errorReports: undefined };
   return {
     current,
     queue: room.queue,
+    history: room.history,
+    skip: skipInfo(room),
     playing: room.playing,
     position: room.position,
     updatedAt: room.updatedAt,
@@ -300,6 +312,12 @@ function pushChat(room, msg) {
 
 function startNext(room) {
   const wasIdle = !room.current;
+  if (room.current) {
+    const { errorReports, ...played } = room.current;
+    room.history.unshift({ ...played, playedAt: Date.now() });
+    if (room.history.length > 30) room.history.length = 30;
+  }
+  room.skipVotes.clear();
   room.current = room.queue.shift() || null;
   log(`[sala ${room.id}] tocando agora: ${room.current ? room.current.title : '(nada)'}`);
   setPlayback(room, Boolean(room.current), 0, wasIdle ? START_DELAY.firstSong : START_DELAY.newSong);
@@ -321,6 +339,7 @@ function rateLimiter(max, windowMs) {
 const MAX_ROOMS = 500;
 const MAX_USERS_PER_ROOM = 50;
 const MAX_QUEUE = 300;
+const UNDO_MS = 60 * 1000; // por quanto tempo dá para desfazer uma remoção
 
 // Item de fila vindo de um cliente (restauração depois de reiniciar): só aceita campos conhecidos.
 function sanitizeItem(it) {
@@ -347,6 +366,10 @@ function restoreRoom(room, data) {
   if (!current && !queue.length) return false;
   room.current = current;
   room.queue = queue;
+  room.history = (Array.isArray(data.history) ? data.history : []).slice(0, 30).map((h) => {
+    const it = sanitizeItem(h);
+    return it && { ...it, playedAt: Number.isFinite(h.playedAt) ? h.playedAt : Date.now() };
+  }).filter(Boolean);
   const pos = Number.isFinite(data.position) ? data.position : 0;
   if (current) setPlayback(room, Boolean(data.playing), pos, START_DELAY.firstSong);
   else startNext(room);
@@ -446,6 +469,7 @@ io.on('connection', (socket) => {
     reply(cb, { ok: true, me: user, chat: room.chat, state: publicState(room) });
     broadcastUsers(room);
     pushChat(room, { type: 'system', text: `${user.name} entrou na jam` });
+    broadcastState(room); // atualiza quantos votos são precisos para pular
   });
 
   socket.on('add', inRoom(async ({ input, next }, cb) => {
@@ -504,19 +528,61 @@ io.on('connection', (socket) => {
     broadcastState(room);
   }));
 
-  socket.on('skip', inRoom(() => {
-    if (!room.current) return;
-    pushChat(room, { type: 'system', text: `${user.name} pulou “${room.current.title}”` });
-    startNext(room);
+  // Clicar de novo cancela o voto.
+  socket.on('skip', inRoom((_data, cb) => {
+    if (!room.current) return reply(cb, { error: 'Nada tocando' });
+    if (room.skipVotes.has(socket.id)) {
+      room.skipVotes.delete(socket.id);
+      broadcastState(room);
+      return reply(cb, { ok: true, cancelled: true });
+    }
+    room.skipVotes.add(socket.id);
+    const { votes, needed } = skipInfo(room);
+    if (votes >= needed) {
+      pushChat(room, {
+        type: 'system',
+        text: needed > 1
+          ? `“${room.current.title}” foi pulada por votação (${votes}/${needed}) ⏭`
+          : `${user.name} pulou “${room.current.title}”`,
+      });
+      startNext(room);
+      return reply(cb, { ok: true, skipped: true });
+    }
+    pushChat(room, { type: 'system', text: `${user.name} votou para pular (${votes}/${needed})` });
+    broadcastState(room);
+    reply(cb, { ok: true, votes, needed });
   }));
 
-  socket.on('playNow', inRoom(({ uid: itemUid }) => {
+  socket.on('playNow', inRoom(({ uid: itemUid }, cb) => {
     const i = room.queue.findIndex((q) => q.uid === itemUid);
-    if (i < 0) return;
+    if (i < 0) return reply(cb, { error: 'Essa música não está mais na fila' });
     const [item] = room.queue.splice(i, 1);
     room.queue.unshift(item);
-    pushChat(room, { type: 'system', text: `${user.name} colocou “${item.title}” para tocar agora` });
-    startNext(room);
+    if (!room.current || neededVotes(room) <= 1) {
+      pushChat(room, { type: 'system', text: `${user.name} colocou “${item.title}” para tocar agora` });
+      startNext(room);
+      return reply(cb, { ok: true });
+    }
+    // Com mais gente, vira "próxima da fila" + voto para pular a atual.
+    room.skipVotes.add(socket.id);
+    const { votes, needed } = skipInfo(room);
+    if (votes >= needed) {
+      pushChat(room, { type: 'system', text: `“${item.title}” vai tocar agora (votação ${votes}/${needed}) ⏭` });
+      startNext(room);
+      return reply(cb, { ok: true });
+    }
+    pushChat(room, { type: 'system', text: `${user.name} colocou “${item.title}” como próxima e votou para pular (${votes}/${needed})` });
+    broadcastState(room);
+    reply(cb, { ok: true, voted: true, votes, needed });
+  }));
+
+  // Arrastar para reordenar: move a música para a posição "to" da fila.
+  socket.on('move', inRoom(({ uid: itemUid, to }) => {
+    const i = room.queue.findIndex((q) => q.uid === itemUid);
+    if (i < 0 || !Number.isInteger(to)) return;
+    const [item] = room.queue.splice(i, 1);
+    room.queue.splice(Math.max(0, Math.min(to, room.queue.length)), 0, item);
+    broadcastState(room);
   }));
 
   socket.on('moveNext', inRoom(({ uid: itemUid }) => {
@@ -543,10 +609,28 @@ io.on('connection', (socket) => {
     io.to(room.id).emit('react', { emoji, name: user.name, color: user.color });
   }));
 
-  socket.on('remove', inRoom(({ uid: itemUid }) => {
-    const before = room.queue.length;
-    room.queue = room.queue.filter((q) => q.uid !== itemUid);
-    if (room.queue.length !== before) broadcastState(room);
+  socket.on('remove', inRoom(({ uid: itemUid }, cb) => {
+    const i = room.queue.findIndex((q) => q.uid === itemUid);
+    if (i < 0) return reply(cb, { error: 'Essa música já saiu da fila' });
+    const [item] = room.queue.splice(i, 1);
+    const now = Date.now();
+    for (const [k, v] of room.removed) if (now - v.at > UNDO_MS) room.removed.delete(k);
+    room.removed.set(item.uid, { item, index: i, at: now });
+    pushChat(room, { type: 'system', text: `${user.name} removeu “${item.title}”` });
+    broadcastState(room);
+    reply(cb, { ok: true, uid: item.uid, title: item.title });
+  }));
+
+  socket.on('undoRemove', inRoom(({ uid: itemUid }, cb) => {
+    const r = room.removed.get(itemUid);
+    if (!r || Date.now() - r.at > UNDO_MS) return reply(cb, { error: 'Não dá mais para desfazer' });
+    if (room.queue.length >= MAX_QUEUE) return reply(cb, { error: 'A fila está cheia' });
+    room.removed.delete(itemUid);
+    room.queue.splice(Math.min(r.index, room.queue.length), 0, r.item);
+    pushChat(room, { type: 'system', text: `${user.name} devolveu “${r.item.title}” para a fila` });
+    if (!room.current) startNext(room);
+    else broadcastState(room);
+    reply(cb, { ok: true });
   }));
 
   socket.on('duration', inRoom(({ uid: itemUid, duration }) => {
@@ -592,9 +676,19 @@ io.on('connection', (socket) => {
     if (!room || !user) return;
     const r = room;
     r.users.delete(socket.id);
+    r.skipVotes.delete(socket.id);
     socket.leave(r.id);
     broadcastUsers(r);
     pushChat(r, { type: 'system', text: `${user.name} saiu` });
+    if (r.current && r.users.size > 0) {
+      const { votes, needed } = skipInfo(r);
+      if (votes > 0 && votes >= needed) {
+        pushChat(r, { type: 'system', text: `“${r.current.title}” foi pulada por votação (${votes}/${needed}) ⏭` });
+        startNext(r);
+      } else {
+        broadcastState(r);
+      }
+    }
     if (r.users.size === 0) {
       // Sala vazia: congela a música para quem voltar continuar de onde parou.
       if (r.playing) setPlayback(r, false, currentPos(r));

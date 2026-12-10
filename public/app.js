@@ -18,6 +18,8 @@
     reactions: $('#reactions'), reactLayer: $('#reactLayer'),
     messages: $('#messages'), chatForm: $('#chatForm'), chatInput: $('#chatInput'),
     toast: $('#toast'),
+    connBanner: $('#connBanner'), connText: $('#connText'), syncPill: $('#syncPill'), syncText: $('#syncText'),
+    history: $('#history'),
     layout: $('.layout'), tabQueueCount: $('#tabQueueCount'), chatBadge: $('#chatBadge'),
     lastRoomBtn: $('#lastRoomBtn'), lastRoomCode: $('#lastRoomCode'),
     installBtn: $('#installBtn'), installTop: $('#installTop'), iosModal: $('#iosModal'), iosClose: $('#iosClose'),
@@ -33,6 +35,7 @@
     remove: '<svg viewBox="0 0 24 24"><path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4 4.3 19.7l-1.4-1.4L9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z"/></svg>',
     add: '<svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>',
     next: '<svg viewBox="0 0 24 24"><path d="M4 6h11v2H4zm0 5h11v2H4zm0 5h7v2H4zm13-1v-4l5 3-5 3z"/></svg>',
+    grip: '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>',
   };
 
   // ---------------------------------------------------------------------------
@@ -98,11 +101,21 @@
   }
 
   let toastTimer;
-  function toast(msg) {
-    els.toast.textContent = msg;
+  function toast(msg, action) {
+    els.toast.textContent = '';
+    const text = document.createElement('span');
+    text.textContent = msg;
+    els.toast.appendChild(text);
+    if (action) {
+      const b = document.createElement('button');
+      b.className = 'toast-btn';
+      b.textContent = action.label;
+      b.onclick = () => { els.toast.hidden = true; action.run(); };
+      els.toast.appendChild(b);
+    }
     els.toast.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (els.toast.hidden = true), 3200);
+    toastTimer = setTimeout(() => (els.toast.hidden = true), action ? 7000 : 3200);
   }
 
   const emit = (event, data) =>
@@ -228,7 +241,7 @@
   async function doJoin() {
     // Se o servidor reiniciou (nova versão, etc.), manda o que estava tocando para a sala voltar igual.
     const restore = state && (state.current || state.queue.length)
-      ? { current: state.current, queue: state.queue, playing: state.playing, position: expectedPos() }
+      ? { current: state.current, queue: state.queue, history: state.history, playing: state.playing, position: expectedPos() }
       : undefined;
     const res = await emit('join', { roomId, name: myName, restore });
     if (!res || res.error) return toast(res?.error || 'Não deu para entrar na sala');
@@ -239,8 +252,23 @@
     setState(res.state);
   }
 
-  socket.on('connect', () => { if (joined) doJoin(); });
-  socket.on('disconnect', () => { if (joined) toast('Conexão perdida, reconectando…'); });
+  let wasDisconnected = false;
+  socket.on('connect', () => {
+    els.connBanner.hidden = true;
+    if (wasDisconnected && joined) toast('Reconectado ✅');
+    wasDisconnected = false;
+    if (joined) doJoin();
+  });
+  socket.on('disconnect', () => {
+    if (!joined) return;
+    wasDisconnected = true;
+    els.connText.textContent = 'Conexão perdida. Reconectando…';
+    els.connBanner.hidden = false;
+  });
+  // O servidor no Render "dorme" e leva ~1 min para acordar: avisa em vez de parecer travado.
+  socket.io.on('reconnect_attempt', (n) => {
+    if (joined && n >= 3) els.connText.textContent = 'O servidor está acordando, pode levar até 1 minuto…';
+  });
 
   // ---------------------------------------------------------------------------
   // Sincronia de relógio (estilo NTP): pega a amostra com menor ida-e-volta
@@ -274,6 +302,8 @@
     if (changed && playerReady) resetCorrection();
     renderNow();
     renderQueue();
+    renderHistory();
+    renderSkip();
     applyState();
   }
 
@@ -473,14 +503,32 @@
   // ---------------------------------------------------------------------------
   // Controles
   // ---------------------------------------------------------------------------
-  els.skipBtn.innerHTML = ICONS.skip;
+  els.skipBtn.innerHTML = ICONS.skip + '<span id="skipVotes" class="vote-badge" hidden></span>';
   applyVolume();
 
   els.playBtn.onclick = () => {
     if (!state?.current) return toast('Adicione uma música primeiro');
     socket.emit(state.playing ? 'pause' : 'play');
   };
-  els.skipBtn.onclick = () => { if (state?.current) socket.emit('skip'); };
+  els.skipBtn.onclick = () => {
+    if (!state?.current) return;
+    socket.emit('skip', {}, (res) => {
+      if (res?.cancelled) toast('Voto para pular cancelado');
+      else if (res?.votes) toast(`Seu voto foi contado (${res.votes}/${res.needed}). Precisa de metade da sala.`);
+    });
+  };
+
+  function renderSkip() {
+    const sk = state?.skip || { votes: 0, needed: 1, voters: [] };
+    const badge = document.getElementById('skipVotes');
+    const voted = Boolean(me && sk.voters.includes(me.id));
+    badge.hidden = !sk.votes;
+    badge.textContent = `${sk.votes}/${sk.needed}`;
+    els.skipBtn.classList.toggle('voted', voted);
+    els.skipBtn.title = sk.needed > 1
+      ? (voted ? 'Cancelar meu voto para pular' : `Votar para pular (${sk.votes}/${sk.needed})`)
+      : 'Pular';
+  }
 
   els.seek.addEventListener('input', () => { seeking = true; });
   els.seek.addEventListener('change', () => {
@@ -526,6 +574,7 @@
     if (!seeking) els.seek.value = d ? (t / d) * 1000 : 0;
     els.curTime.textContent = fmt(seeking && d ? (els.seek.value / 1000) * d : t);
     els.durTime.textContent = fmt(d);
+    renderSyncPill();
     const icon = state?.playing ? 'pause' : 'play';
     if (els.playBtn.dataset.icon !== icon) {
       els.playBtn.dataset.icon = icon;
@@ -651,15 +700,39 @@
     }
   }
 
+  function renderSyncPill() {
+    const set = (st, text) => {
+      els.syncPill.hidden = false;
+      if (els.syncPill.dataset.s !== st) els.syncPill.dataset.s = st;
+      if (els.syncText.textContent !== text) els.syncText.textContent = text;
+    };
+    if (!socket.connected) return set('off', 'Offline');
+    if (!state?.current) { els.syncPill.hidden = true; return; }
+    if (erroredUid && erroredUid === loadedUid) return set('warn', 'Não toca aqui');
+    if (!els.unlockBtn.hidden) return set('warn', 'Toque para ouvir');
+    if (state.playing && msUntilStart() > 0) return set('wait', 'Começando…');
+    if (!state.playing) return set('ok', 'Pausado');
+    if (lastDrift == null) return set('wait', 'Sincronizando…');
+    const ms = Math.round(Math.abs(lastDrift) * 1000);
+    if (ms <= 80) return set('ok', 'Sincronizado');
+    set('wait', `Ajustando… ${ms > 999 ? (ms / 1000).toFixed(1) + 's' : ms + 'ms'}`);
+  }
+
+  let drag = null;
+  let queueRenderPending = false;
+
   function renderQueue() {
+    if (drag) { queueRenderPending = true; return; } // não redesenha no meio de um arrasto
+    queueRenderPending = false;
     const q = state?.queue || [];
     const total = q.reduce((sum, it) => sum + (it.duration || 0), 0);
     els.queueCount.textContent = q.length ? `(${q.length}${total ? ` · ${fmtTotal(total)}` : ''})` : '';
-    els.shuffleBtn.hidden = q.length < 2;
+    els.shuffleBtn.hidden = q.length < 2 || queueView !== 'queue';
     els.tabQueueCount.textContent = q.length ? `(${q.length})` : '';
     els.queue.innerHTML = q.length
       ? q.map((it, i) => `
-        <div class="item">
+        <div class="item" data-uid="${esc(it.uid)}">
+          <span class="grip" data-grip title="Arraste para mudar a ordem">${ICONS.grip}</span>
           <span class="idx">${i + 1}</span>
           <img src="${esc(it.thumb)}" alt="" loading="lazy">
           <div class="meta">
@@ -678,9 +751,113 @@
   els.queue.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.playnow) socket.emit('playNow', { uid: b.dataset.playnow });
+    if (b.dataset.playnow) {
+      socket.emit('playNow', { uid: b.dataset.playnow }, (res) => {
+        if (res?.voted) toast(`Ela toca a seguir. Seu voto para pular a atual foi contado (${res.votes}/${res.needed})`);
+      });
+    }
     if (b.dataset.movenext) socket.emit('moveNext', { uid: b.dataset.movenext });
-    if (b.dataset.remove) socket.emit('remove', { uid: b.dataset.remove });
+    if (b.dataset.remove) {
+      socket.emit('remove', { uid: b.dataset.remove }, (res) => {
+        if (!res?.ok) return res?.error && toast(res.error);
+        toast(`Removida: “${res.title}”`, {
+          label: 'Desfazer',
+          run: () => socket.emit('undoRemove', { uid: res.uid }, (r) => r?.error && toast(r.error)),
+        });
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Arrastar para reordenar (mouse e toque): segura a alça ⋮⋮ e arrasta
+  // ---------------------------------------------------------------------------
+  els.queue.addEventListener('pointerdown', (e) => {
+    const grip = e.target.closest('[data-grip]');
+    if (!grip || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    const item = grip.closest('.item');
+    const items = [...els.queue.querySelectorAll('.item')];
+    drag = { item, uid: item.dataset.uid, from: items.indexOf(item), pointerId: e.pointerId, y: e.clientY, raf: 0 };
+    item.classList.add('dragging');
+    document.body.classList.add('is-dragging');
+    grip.setPointerCapture(e.pointerId);
+  });
+
+  els.queue.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    drag.y = e.clientY;
+    placeDragged();
+    // Rola a página sozinho quando o dedo/mouse chega perto da borda
+    if (!drag.raf) {
+      const step = () => {
+        if (!drag) return;
+        const edge = 70;
+        const dy = drag.y < edge ? -12 : drag.y > innerHeight - edge ? 12 : 0;
+        if (dy) { window.scrollBy(0, dy); placeDragged(); drag.raf = requestAnimationFrame(step); }
+        else drag.raf = 0;
+      };
+      drag.raf = requestAnimationFrame(step);
+    }
+  });
+
+  function placeDragged() {
+    const others = [...els.queue.querySelectorAll('.item:not(.dragging)')];
+    const before = others.find((o) => { const r = o.getBoundingClientRect(); return drag.y < r.top + r.height / 2; });
+    if (before) { if (drag.item.nextElementSibling !== before) els.queue.insertBefore(drag.item, before); }
+    else if (els.queue.lastElementChild !== drag.item) els.queue.appendChild(drag.item);
+  }
+
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    cancelAnimationFrame(drag.raf);
+    const to = [...els.queue.querySelectorAll('.item')].indexOf(drag.item);
+    drag.item.classList.remove('dragging');
+    document.body.classList.remove('is-dragging');
+    if (to >= 0 && to !== drag.from) socket.emit('move', { uid: drag.uid, to });
+    drag = null;
+    if (queueRenderPending) renderQueue();
+    else els.queue.querySelectorAll('.item .idx').forEach((el, i) => { el.textContent = i + 1; });
+  }
+  els.queue.addEventListener('pointerup', endDrag);
+  els.queue.addEventListener('pointercancel', endDrag);
+
+  // ---------------------------------------------------------------------------
+  // Próximas | Tocadas
+  // ---------------------------------------------------------------------------
+  let queueView = 'queue';
+  document.querySelectorAll('.seg-btn').forEach((b) => {
+    b.onclick = () => {
+      queueView = b.dataset.view;
+      document.querySelectorAll('.seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+      els.queue.hidden = queueView !== 'queue';
+      els.history.hidden = queueView !== 'history';
+      els.shuffleBtn.hidden = queueView !== 'queue' || (state?.queue?.length || 0) < 2;
+    };
+  });
+
+  function renderHistory() {
+    const h = state?.history || [];
+    els.history.innerHTML = h.length
+      ? h.map((it) => `
+        <div class="item">
+          <img src="${esc(it.thumb)}" alt="" loading="lazy">
+          <div class="meta">
+            <div class="item-title" title="${esc(it.title)}">${esc(it.title)}</div>
+            <div class="sub">${esc([`tocou às ${new Date(it.playedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, it.author, `por ${it.addedBy}`].filter(Boolean).join(' · '))}</div>
+          </div>
+          <div class="actions">
+            <button class="icon-btn sm" data-readd="${esc(it.videoId)}" title="Adicionar de novo no fim da fila">${ICONS.add}</button>
+            <button class="icon-btn sm" data-readdnext="${esc(it.videoId)}" title="Tocar a seguir">${ICONS.next}</button>
+          </div>
+        </div>`).join('')
+      : '<div class="placeholder">Nada tocou ainda nesta jam.</div>';
+  }
+
+  els.history.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.readd) addVideo(b.dataset.readd);
+    if (b.dataset.readdnext) addVideo(b.dataset.readdnext, true);
   });
 
   function renderUsers(users) {

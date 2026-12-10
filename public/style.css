@@ -238,6 +238,66 @@ label .field { margin-top: 6px; color: var(--text); font-size: 15px; }
   z-index: 10; max-width: calc(100vw - 32px);
 }
 
+/* ---------- conexão e sincronia ---------- */
+.conn-banner {
+  position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  z-index: 15; display: flex; align-items: center; gap: 10px;
+  padding: 9px 16px; border-radius: 999px;
+  background: #3a2a0b; border: 1px solid #7a5a14; color: #ffd27a;
+  font-size: 14px; font-weight: 600; box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  max-width: calc(100vw - 24px);
+}
+.spinner {
+  width: 14px; height: 14px; flex: none; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.now { display: flex; align-items: center; gap: 12px; }
+.now .meta { flex: 1; min-width: 0; }
+.sync-pill {
+  flex: none; display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 11px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--line);
+  font-size: 12.5px; color: var(--muted); white-space: nowrap;
+}
+.sync-pill i { width: 8px; height: 8px; border-radius: 50%; background: #9b9bb2; }
+.sync-pill[data-s="ok"] i { background: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, .18); }
+.sync-pill[data-s="wait"] i { background: #fbbf24; animation: blink 1s ease-in-out infinite; }
+.sync-pill[data-s="warn"] i { background: #fb923c; }
+.sync-pill[data-s="off"] i { background: #f87171; }
+@keyframes blink { 50% { opacity: .35; } }
+
+/* ---------- fila: abas, arrastar, votos ---------- */
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(0,0,0,.25); }
+.seg-btn { white-space: nowrap; border: 0; background: transparent; color: var(--muted); padding: 6px 11px; border-radius: 8px; font-weight: 600; font-size: 14px; }
+.seg-btn.active { background: var(--panel2); color: var(--text); }
+.grip {
+  flex: none; display: grid; place-items: center; width: 22px; height: 36px;
+  color: #6c6c84; cursor: grab; touch-action: none; user-select: none;
+}
+.grip:hover { color: var(--text); }
+.grip svg { width: 14px; height: 14px; fill: currentColor; }
+.item.dragging {
+  position: relative; z-index: 2; cursor: grabbing;
+  background: var(--panel2); box-shadow: 0 10px 30px rgba(0,0,0,.45);
+  transform: scale(1.015);
+}
+.item.dragging .grip { cursor: grabbing; color: var(--text); }
+body.is-dragging { user-select: none; cursor: grabbing; }
+#skipBtn { position: relative; }
+#skipBtn.voted { box-shadow: 0 0 0 2px var(--accent2); }
+.vote-badge {
+  position: absolute; top: -6px; right: -8px;
+  padding: 1px 6px; border-radius: 999px;
+  background: var(--accent2); color: #fff; font-size: 11px; font-weight: 700;
+}
+.toast { display: flex; align-items: center; gap: 12px; }
+.toast-btn {
+  border: 0; background: transparent; color: #c4b5fd;
+  font-weight: 700; padding: 2px 4px; text-transform: uppercase; font-size: 13px; letter-spacing: .3px;
+}
+
 /* ---------- instalar como app ---------- */
 .install { margin-top: 14px; background: transparent; border-style: dashed; color: var(--muted); }
 .install:hover { color: var(--text); }
@@ -284,7 +344,6 @@ label .field { margin-top: 6px; color: var(--text); font-size: 15px; }
   .mtab.active { background: var(--panel2); color: var(--text); }
   .layout[data-tab="queue"] .chat { display: none; }
   .layout[data-tab="chat"] #queuePanel { display: none; }
-  #queuePanel .panel-head h2 .count { display: none; }
 }
 
 @media (max-width: 520px) {
@@ -305,7 +364,7 @@ label .field { margin-top: 6px; color: var(--text); font-size: 15px; }
   .users .avatar { width: 30px; height: 30px; font-size: 12px; }
   .users-count { display: none; }
   .install-top { grid-row: 1; grid-column: 3; padding: 6px 10px; }
-  .install-top .lbl { display: none; }
+  .install-top .lbl, #shuffleBtn .lbl { display: none; }
   .roominfo { grid-row: 2; grid-column: 1 / -1; justify-content: space-between; padding-left: 14px; }
   .stage { gap: 12px; }
   .player-wrap { border-radius: 12px; margin: 0 -4px; }
@@ -318,6 +377,8 @@ label .field { margin-top: 6px; color: var(--text); font-size: 15px; }
   .item { gap: 10px; padding: 6px 4px; }
   .item img { width: 64px; }
   .item .idx { display: none; }
+  [data-movenext] { display: none; } /* no celular: arrastar já resolve */
+  .sync-pill { padding: 4px 9px; font-size: 12px; }
   .icon-btn.sm { width: 36px; height: 36px; }
   .toast { bottom: calc(20px + env(safe-area-inset-bottom)); }
 }

@@ -3,8 +3,10 @@
 Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma Jam do Spotify.
 
 - Salas com link de convite
-- Fila compartilhada: qualquer um adiciona, remove, toca agora ou põe para tocar a seguir
-- Play, pause, pular e avançar valem para todo mundo
+- Fila compartilhada: qualquer um adiciona, remove (com **Desfazer**), toca agora, põe para tocar a seguir ou **arrasta pela alça ⋮⋮** para mudar a ordem (funciona com o dedo no celular)
+- Aba **Tocadas** com o histórico da sala, para adicionar de novo com um toque
+- Play, pause e avançar valem para todo mundo. **Pular é por votação**: precisa de metade da sala (com 1–2 pessoas pula na hora)
+- Indicador de sincronia ao lado do título e aviso quando a conexão cai (reconecta sozinho)
 - Chat, reações com emoji (🔥 😂 ❤️ 👏 😮 🎉) e lista de quem está na sala
 - Botão de embaralhar e duração de cada música e da fila toda
 - Prévia bonita do link no WhatsApp/Discord, mostrando o que está tocando na sala
@@ -76,7 +78,7 @@ No plano grátis, depois de 15 minutos sem ninguém o servidor dorme, e o primei
 - As salas ficam na memória. Se o servidor reiniciar com gente conectada (ex.: nova versão), o primeiro que reconectar devolve a fila e a música para a sala. Salas vazias são apagadas depois de 30 minutos.
 - No Render grátis o disco é temporário, então `blocked.json` zera quando o servidor reinicia.
 - Limites contra abuso: 5 mensagens a cada 5s, 8 músicas a cada 10s, 50 pessoas por sala e 500 salas.
-- Todo mundo na sala controla tudo. Não existe "dono" da sala.
+- Todo mundo na sala controla tudo (menos pular, que é por votação). Não existe "dono" da sala.
 
 ## Estrutura
 
