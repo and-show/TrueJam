@@ -73,6 +73,11 @@
   let seekLead = Number(localStorage.getItem('tj:seekLead')) || 0.15; // compensação aprendida do tempo de buffer
   let driftSamples = [];
   let lastDrift = null;
+  // Celular: o relógio do player oscila mais e cada troca de velocidade/pulo pesa no vídeo,
+  // então a correção é mais tolerante e muda de ideia com menos frequência.
+  const MOBILE = matchMedia('(pointer: coarse)').matches;
+  let rateSince = 0; // quando a velocidade mudou pela última vez
+  let lastHardSeek = 0; // último pulo grande (para não ficar pulando em loop com internet ruim)
   let startTimer = null;
   let prerollMuted = false;
   let muted = localStorage.getItem('tj:muted') === '1';
@@ -408,6 +413,7 @@
   function setRate(r) {
     if (r === rate) return;
     rate = r;
+    rateSince = Date.now();
     player.setPlaybackRate(r);
   }
 
@@ -463,18 +469,31 @@
         }
 
         const abs = Math.abs(drift);
-        if (abs > 1) {
+        // Se acabou de pular e já atrasou de novo (internet engasgando), não pula outra vez:
+        // alcança acelerando 10%, que não trava o vídeo.
+        const seekAt = now - lastHardSeek < 15000 ? 3 : MOBILE ? 1.5 : 1;
+        const startAt = MOBILE ? 0.08 : 0.04;
+        const holding = now - rateSince < (MOBILE ? 1500 : 500);
+        if (abs > seekAt) {
           setRate(1);
           player.seekTo(exp + seekLead, true);
           driftSamples = [];
           settleUntil = now + 1200;
           checkSeekLead = true;
-        } else if (abs > 0.04 || (rate !== 1 && abs > 0.012 && Math.sign(drift) === (rate > 1 ? -1 : 1))) {
+          lastHardSeek = now;
+        } else if (abs > startAt || (rate !== 1 && abs > 0.012 && Math.sign(drift) === (rate > 1 ? -1 : 1))) {
           const step = abs > 0.3 ? 0.1 : 0.05;
-          setRate(drift < 0 ? 1 + step : 1 - step); // atrasado → acelera; adiantado → desacelera
+          const want = drift < 0 ? 1 + step : 1 - step; // atrasado → acelera; adiantado → desacelera
+          // passou do ponto (sinal trocou) → volta pro normal na hora; senão segura um pouco antes de trocar
+          if (rate !== 1 && Math.sign(want - 1) !== Math.sign(rate - 1)) setRate(1);
+          else if (!holding) setRate(want);
         } else if (rate !== 1) {
           setRate(1);
         }
+      } else if (ps === S.BUFFERING) {
+        // Engasgou: descarta as medidas antigas e espera voltar a tocar antes de medir de novo.
+        driftSamples = [];
+        settleUntil = Math.max(settleUntil, now + 700);
       } else if (ps === S.ENDED) {
         const d = duration();
         if (d && exp < d - 2) player.seekTo(exp, true); // alguém voltou a música
