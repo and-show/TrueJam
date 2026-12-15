@@ -236,6 +236,104 @@ app.get('/api/search', async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
+// Letras (lrclib.net: grátis, sem chave). O título do YouTube vem bagunçado
+// ("Artista - Música (Official Video) [4K]"), então limpamos e tentamos algumas buscas.
+// ---------------------------------------------------------------------------
+const lyricsCache = new Map(); // videoId -> resultado
+
+function cleanSongTitle(title, author) {
+  const noise = /\b(official|oficial|music|musical|video|vídeo|videoclipe|clipe|clip|lyrics?|letra|legendad[oa]|audio|áudio|visualizer|hq|hd|4k|remaster(ed)?|mv|m\/v)\b/gi;
+  let t = String(title || '')
+    .replace(/[([{【][^)\]}】]*[)\]}】]/g, ' ') // (Official Video) [4K] ...
+    .replace(/\s(ft|feat)\.?\s.*$/i, ' ')
+    .replace(/\s+(\||\/\/?)\s*.*$/, ' '); // "Música | Ao vivo", "Música // Legendado" (sem quebrar "AC/DC")
+  const artistFromChannel = String(author || '').replace(/vevo$/i, '').replace(/\s*-\s*topic$/i, '').replace(/\bofficial\b/gi, '').trim();
+  const parts = t.split(/\s+[-–—]\s+/).map((p) => p.replace(noise, ' ').replace(/["“”]/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (parts.length >= 2) return { artist: parts[0], track: parts[1], swapped: { artist: parts[1], track: parts[0] } };
+  return { artist: artistFromChannel, track: (parts[0] || '').trim() };
+}
+
+async function lrclib(params) {
+  const r = await fetch(`https://lrclib.net/api/search?${new URLSearchParams(params)}`, {
+    headers: { 'User-Agent': 'TrueJam/1.0' },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) throw new Error(`lrclib ${r.status}`);
+  return r.json();
+}
+
+// Prefere letra sincronizada e com duração parecida com a do vídeo.
+function pickLyrics(list, duration) {
+  let best = null;
+  let bestScore = -Infinity;
+  for (const x of list || []) {
+    if (x.instrumental || (!x.syncedLyrics && !x.plainLyrics)) continue;
+    let score = x.syncedLyrics ? 3 : 0;
+    if (duration && x.duration) {
+      const diff = Math.abs(x.duration - duration);
+      score += diff <= 4 ? 4 : diff <= 12 ? 2 : diff <= 30 ? 0 : -4;
+    }
+    if (score > bestScore) { best = x; bestScore = score; }
+  }
+  return best;
+}
+
+async function findLyrics(videoId, title, author, duration) {
+  const { artist, track, swapped } = cleanSongTitle(title, author);
+  if (!track) return null;
+  const tries = [
+    artist && { track_name: track, artist_name: artist },
+    swapped && { track_name: swapped.track, artist_name: swapped.artist },
+    { q: `${artist} ${track}`.trim() },
+    // Último recurso: só o nome da música, mas aí a duração tem que bater (senão pega a de outro artista).
+    duration && { q: track, strict: true },
+  ].filter(Boolean);
+  for (const { strict, ...p } of tries) {
+    const hit = pickLyrics(await lrclib(p), duration);
+    if (hit && strict && Math.abs((hit.duration || 0) - duration) > 4) continue;
+    if (hit) {
+      return {
+        track: hit.trackName,
+        artist: hit.artistName,
+        synced: hit.syncedLyrics || null,
+        plain: hit.syncedLyrics ? null : hit.plainLyrics,
+      };
+    }
+  }
+  return null;
+}
+
+const lyricsLimit = new Map(); // ip -> rate limiter
+app.get('/api/lyrics', async (req, res) => {
+  const videoId = String(req.query.videoId || '');
+  if (!/^[\w-]{11}$/.test(videoId)) return res.status(400).json({ error: 'videoId inválido' });
+  if (lyricsCache.has(videoId)) return res.json(lyricsCache.get(videoId));
+  if (!lyricsLimit.has(req.ip)) lyricsLimit.set(req.ip, rateLimiter(20, 60 * 1000));
+  if (!lyricsLimit.get(req.ip)()) return res.status(429).json({ error: 'Muitas buscas de letra, espera um pouco' });
+  // Usa o que o servidor já sabe do vídeo (o cliente só manda o id).
+  const meta = metaCache.get(videoId) || findItem(videoId);
+  if (!meta) return res.json({ found: false });
+  try {
+    const found = await findLyrics(videoId, meta.title, meta.author, meta.duration);
+    const out = found ? { found: true, ...found } : { found: false };
+    if (lyricsCache.size > 2000) lyricsCache.delete(lyricsCache.keys().next().value);
+    lyricsCache.set(videoId, out);
+    res.json(out);
+  } catch (e) {
+    log('[letra] erro:', e.message);
+    res.status(502).json({ error: 'Não consegui buscar a letra agora' });
+  }
+});
+
+// Procura o vídeo nas salas (para quando o servidor reiniciou e o metaCache está vazio).
+function findItem(videoId) {
+  for (const r of rooms.values()) {
+    for (const it of [r.current, ...r.queue, ...r.history]) if (it && it.videoId === videoId) return it;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
 // Rooms
 // ---------------------------------------------------------------------------
 
@@ -877,6 +975,7 @@ io.on('connection', (socket) => {
 // Apaga salas que ficaram vazias por mais de 30 minutos.
 setInterval(() => {
   const now = Date.now();
+  if (lyricsLimit.size > 1000) lyricsLimit.clear();
   for (const [id, r] of rooms) {
     if (r.emptySince && now - r.emptySince > 30 * 60 * 1000) rooms.delete(id);
   }

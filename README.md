@@ -10,6 +10,8 @@ Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma
 - Chat, reações com emoji (🔥 😂 ❤️ 👏 😮 🎉) e lista de quem está na sala. Uma bolinha em cada pessoa mostra se ela está **sincronizada**, **no mudo**, **sem som** (o navegador bloqueou e ela precisa tocar na tela) ou com **erro** no vídeo
 - **Fila justa ⚖️**: intercala as músicas de cada pessoa (Ana, Beto, Ana, Beto…) para ninguém dominar a fila
 - **Rádio 📻**: quando a fila acaba, entram sozinhas músicas do mesmo artista de algo que a galera colocou. As músicas que alguém adiciona passam na frente das do rádio. Precisa da chave da API (cada busca gasta ~100 unidades e fica guardada por 6h)
+- **Letra sincronizada 🎤**: a letra rola junto com a música, tipo karaokê, por cima do vídeo. Vem do [lrclib.net](https://lrclib.net) (grátis, sem chave). Se a letra estiver adiantada ou atrasada, os botões −0,5s/+0,5s ajustam só para você. Nem toda música tem letra lá
+- **Mini player no celular**: quando você rola a fila ou o chat e o vídeo sai da tela, aparece uma barrinha embaixo com play/pause, pular e o progresso
 - **Favoritas ❤️**: toque no coração ao lado da música para guardar. Ficam salvas no aparelho e servem em qualquer jam
 - Nome da música na aba do navegador e capa e controles (play/pause/pular) na central de mídia do PC e do celular, quando o navegador suporta
 - Botão de embaralhar e duração de cada música e da fila toda

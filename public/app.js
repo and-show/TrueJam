@@ -20,6 +20,10 @@
     toast: $('#toast'),
     connBanner: $('#connBanner'), connText: $('#connText'), syncPill: $('#syncPill'), syncText: $('#syncText'),
     history: $('#history'), favs: $('#favs'), favBtn: $('#favBtn'), usersPop: $('#usersPop'),
+    lyrics: $('#lyrics'), lyricsBody: $('#lyricsBody'), lyricsSrc: $('#lyricsSrc'), lyricsBtn: $('#lyricsBtn'),
+    lyricsEarlier: $('#lyricsEarlier'), lyricsLater: $('#lyricsLater'), lyricsClose: $('#lyricsClose'),
+    mini: $('#mini'), miniInfo: $('#miniInfo'), miniThumb: $('#miniThumb'), miniTitle: $('#miniTitle'), miniSub: $('#miniSub'),
+    miniPlay: $('#miniPlay'), miniSkip: $('#miniSkip'), miniBar: $('#miniBar'),
     queueOpts: $('#queueOpts'), fairBtn: $('#fairBtn'), radioBtn: $('#radioBtn'),
     layout: $('.layout'), tabQueueCount: $('#tabQueueCount'), chatBadge: $('#chatBadge'),
     lastRoomBtn: $('#lastRoomBtn'), lastRoomCode: $('#lastRoomCode'),
@@ -531,6 +535,7 @@
     badge.hidden = !sk.votes;
     badge.textContent = `${sk.votes}/${sk.needed}`;
     els.skipBtn.classList.toggle('voted', voted);
+    els.miniSkip.classList.toggle('voted', voted);
     els.skipBtn.title = sk.needed > 1
       ? (voted ? 'Cancelar meu voto para pular' : `Votar para pular (${sk.votes}/${sk.needed})`)
       : 'Pular';
@@ -586,7 +591,9 @@
     if (els.playBtn.dataset.icon !== icon) {
       els.playBtn.dataset.icon = icon;
       els.playBtn.innerHTML = ICONS[icon];
+      els.miniPlay.innerHTML = ICONS[icon];
     }
+    if (!els.mini.hidden) els.miniBar.style.width = d ? `${Math.min(100, (t / d) * 100)}%` : '0';
   }, 250);
 
   // ---------------------------------------------------------------------------
@@ -707,7 +714,155 @@
     }
     renderFavBtn();
     updateMediaSession();
+    renderLyrics();
+    renderMini();
   }
+
+  // ---------------------------------------------------------------------------
+  // Letra sincronizada (lrclib.net, buscada pelo servidor)
+  // ---------------------------------------------------------------------------
+  let lyricsOpen = localStorage.getItem('tj:lyrics') === '1';
+  const lyricsCache = new Map(); // videoId -> Promise<resultado>
+  let lyricsFor = null; // videoId que está na tela
+  let lyricsLines = []; // [{ t, el }]
+  let lyricsActive = -2;
+  let lyricsOffsets = {};
+  try { lyricsOffsets = JSON.parse(localStorage.getItem('tj:lyricsOffsets') || '{}') || {}; } catch {}
+
+  function parseLrc(text) {
+    const out = [];
+    for (const raw of String(text).split(/\r?\n/)) {
+      const times = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+      if (!times.length) continue;
+      const line = raw.replace(/\[[^\]]*\]/g, '').trim();
+      for (const m of times) out.push({ t: Number(m[1]) * 60 + Number(m[2]), text: line });
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+
+  function getLyrics(videoId) {
+    if (!lyricsCache.has(videoId)) {
+      lyricsCache.set(videoId, fetch(`/api/lyrics?videoId=${encodeURIComponent(videoId)}`)
+        .then((r) => r.json())
+        .catch(() => ({ error: 'Sem conexão para buscar a letra' }))
+        .then((d) => { if (d.error) lyricsCache.delete(videoId); return d; }));
+    }
+    return lyricsCache.get(videoId);
+  }
+
+  async function renderLyrics() {
+    const cur = state?.current;
+    els.lyricsBtn.hidden = !cur;
+    els.lyricsBtn.setAttribute('aria-pressed', String(lyricsOpen));
+    els.lyricsBtn.title = lyricsOpen ? 'Esconder a letra' : 'Mostrar a letra';
+    els.lyrics.hidden = !lyricsOpen || !cur;
+    if (els.lyrics.hidden || lyricsFor === cur.videoId) return;
+    const videoId = (lyricsFor = cur.videoId);
+    lyricsLines = [];
+    lyricsActive = -2;
+    els.lyricsSrc.textContent = '';
+    els.lyricsEarlier.hidden = els.lyricsLater.hidden = true;
+    els.lyricsBody.className = 'lyrics-body';
+    els.lyricsBody.innerHTML = '<div class="lyrics-msg">🎤 Procurando a letra…</div>';
+    const d = await getLyrics(videoId);
+    if (lyricsFor !== videoId) return; // trocou de música enquanto buscava
+    if (d.error || !d.found) {
+      els.lyricsBody.innerHTML = `<div class="lyrics-msg"><div>${esc(d.error || 'Não achei a letra dessa música 😕')}<br><small>As letras vêm do lrclib.net e nem toda música está lá.</small></div></div>`;
+      return;
+    }
+    els.lyricsSrc.textContent = `${d.track} · ${d.artist}`;
+    els.lyricsSrc.title = 'Letra: lrclib.net';
+    if (d.synced) {
+      const lines = parseLrc(d.synced);
+      els.lyricsBody.innerHTML = lines.map((l) => `<div class="ln">${esc(l.text) || '♪'}</div>`).join('');
+      const nodes = els.lyricsBody.children;
+      lyricsLines = lines.map((l, i) => ({ t: l.t, el: nodes[i] }));
+      els.lyricsEarlier.hidden = els.lyricsLater.hidden = false;
+      lyricsTick(true);
+    } else {
+      els.lyricsSrc.textContent += ' (sem tempo marcado)';
+      els.lyricsBody.classList.add('plain');
+      els.lyricsBody.textContent = d.plain;
+      els.lyricsBody.scrollTop = 0;
+    }
+  }
+
+  // Usa o tempo do próprio player (é o que a pessoa está ouvindo).
+  function lyricsPos() {
+    let t = expectedPos();
+    if (playerReady && state?.current && loadedUid === state.current.uid && player.getPlayerState?.() === YT.PlayerState.PLAYING) {
+      t = player.getCurrentTime();
+    }
+    return t + (lyricsOffsets[lyricsFor] || 0);
+  }
+
+  function lyricsTick(force) {
+    if (els.lyrics.hidden || !lyricsLines.length) return;
+    const t = lyricsPos() + 0.15; // acende um tiquinho antes, junto com a voz
+    let i = -1;
+    while (i + 1 < lyricsLines.length && lyricsLines[i + 1].t <= t) i++;
+    if (i === lyricsActive && force !== true) return;
+    lyricsLines.forEach((l, k) => {
+      l.el.classList.toggle('on', k === i);
+      l.el.classList.toggle('past', k < i);
+    });
+    lyricsActive = i;
+    const el = lyricsLines[Math.max(i, 0)].el;
+    const body = els.lyricsBody;
+    body.scrollTo({ top: el.offsetTop - body.clientHeight / 2 + el.offsetHeight / 2, behavior: force === true ? 'auto' : 'smooth' });
+  }
+  setInterval(lyricsTick, 120);
+
+  function setLyricsOpen(open) {
+    lyricsOpen = open;
+    localStorage.setItem('tj:lyrics', open ? '1' : '0');
+    if (!open) lyricsFor = null;
+    renderLyrics();
+  }
+  els.lyricsBtn.onclick = () => setLyricsOpen(!lyricsOpen);
+  els.lyricsClose.onclick = () => setLyricsOpen(false);
+
+  function nudgeLyrics(delta) {
+    if (!lyricsFor) return;
+    const off = Math.round(((lyricsOffsets[lyricsFor] || 0) + delta) * 10) / 10;
+    if (off) lyricsOffsets[lyricsFor] = off;
+    else delete lyricsOffsets[lyricsFor];
+    const keys = Object.keys(lyricsOffsets);
+    if (keys.length > 200) delete lyricsOffsets[keys[0]];
+    localStorage.setItem('tj:lyricsOffsets', JSON.stringify(lyricsOffsets));
+    toast(off ? `Letra ${off > 0 ? 'adiantada' : 'atrasada'} ${Math.abs(off).toFixed(1).replace('.', ',')}s (só para você)` : 'Letra no tempo original');
+    lyricsTick(true);
+  }
+  els.lyricsEarlier.onclick = () => nudgeLyrics(0.5);
+  els.lyricsLater.onclick = () => nudgeLyrics(-0.5);
+
+  // ---------------------------------------------------------------------------
+  // Mini player: no celular, quando o vídeo sai da tela, fica uma barrinha embaixo
+  // ---------------------------------------------------------------------------
+  let playerOnScreen = true;
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([e]) => { playerOnScreen = e.isIntersecting; renderMini(); }, { threshold: 0.2 })
+      .observe(document.querySelector('.player-wrap'));
+  }
+  matchMedia('(max-width: 900px)').addEventListener?.('change', () => renderMini());
+
+  function renderMini() {
+    const cur = state?.current;
+    const show = Boolean(cur) && !playerOnScreen && !els.app.hidden && matchMedia('(max-width: 900px)').matches;
+    els.mini.hidden = !show;
+    document.body.classList.toggle('has-mini', show);
+    if (!show) return;
+    if (els.mini.dataset.uid !== cur.uid) {
+      els.mini.dataset.uid = cur.uid;
+      els.miniThumb.src = `https://i.ytimg.com/vi/${cur.videoId}/mqdefault.jpg`;
+      els.miniTitle.textContent = cur.title;
+    }
+    els.miniSub.textContent = state.playing ? (cur.author || `por ${cur.addedBy}`) : 'Pausado';
+  }
+  els.miniSkip.innerHTML = ICONS.skip;
+  els.miniPlay.onclick = () => els.playBtn.click();
+  els.miniSkip.onclick = () => els.skipBtn.click();
+  els.miniInfo.onclick = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
   // ---------------------------------------------------------------------------
   // Tela de bloqueio / central de mídia do celular e do PC (Media Session)

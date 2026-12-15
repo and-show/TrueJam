@@ -77,6 +77,17 @@
               <p>Nada tocando ainda.<br>Pesquise uma música ou cole um link (de vídeo ou playlist) aí embaixo!</p>
             </div>
           </div>
+          <div id="lyrics" class="lyrics" hidden>
+            <div class="lyrics-head">
+              <span id="lyricsSrc" class="lyrics-src"></span>
+              <span class="lyrics-tools">
+                <button id="lyricsEarlier" class="lt-btn" type="button" title="A letra está atrasada: adiantar 0,5s">−0,5s</button>
+                <button id="lyricsLater" class="lt-btn" type="button" title="A letra está adiantada: atrasar 0,5s">+0,5s</button>
+                <button id="lyricsClose" class="lt-btn" type="button" title="Fechar a letra" aria-label="Fechar a letra">✕</button>
+              </span>
+            </div>
+            <div id="lyricsBody" class="lyrics-body"></div>
+          </div>
           <div id="reactLayer" class="react-layer"></div>
           <button id="unlockBtn" class="unlock" hidden>🔊 Clique para entrar no som</button>
         </div>
@@ -86,6 +97,7 @@
             <div id="nowTitle" class="now-title">—</div>
             <div id="nowSub" class="sub"></div>
           </div>
+          <button id="lyricsBtn" class="icon-btn ghost lyrics-btn" type="button" title="Mostrar a letra" aria-pressed="false" hidden>🎤</button>
           <button id="favBtn" class="icon-btn ghost fav-btn" type="button" title="Salvar nas minhas favoritas" aria-pressed="false" hidden></button>
           <span id="syncPill" class="sync-pill" data-s="wait" hidden><i></i><span id="syncText">Sincronizando…</span></span>
         </div>
@@ -150,6 +162,20 @@
           <button class="btn primary" type="submit">Enviar</button>
         </form>
       </aside>
+    </div>
+
+    <!-- Celular: barrinha fixa quando o vídeo sai da tela -->
+    <div id="mini" class="mini" hidden>
+      <button id="miniInfo" class="mini-info" type="button" title="Voltar para o vídeo">
+        <img id="miniThumb" alt="">
+        <span class="mini-meta">
+          <span id="miniTitle" class="mini-title"></span>
+          <span id="miniSub" class="mini-sub"></span>
+        </span>
+      </button>
+      <button id="miniPlay" class="icon-btn mini-play" type="button" title="Tocar / pausar"></button>
+      <button id="miniSkip" class="icon-btn ghost" type="button" title="Pular"></button>
+      <div class="mini-progress"><i id="miniBar"></i></div>
     </div>
   </div>
 
