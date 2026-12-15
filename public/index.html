@@ -22,6 +22,7 @@
     <div class="card">
       <h1 class="logo">True<span>Jam</span></h1>
       <p class="tag">Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo.</p>
+      <div class="perks"><span>🎶 fila juntos</span><span>🎤 letra</span><span>📻 rádio</span><span>🔥 reações</span></div>
 
       <label>Seu nome
         <input id="nameInput" class="field" maxlength="24" placeholder="Como te chamam?" autocomplete="nickname">
@@ -68,6 +69,8 @@
 
     <div class="layout">
       <main class="stage">
+        <div class="player-zone">
+        <div id="ambient" class="ambient" aria-hidden="true"></div>
         <div class="player-wrap">
           <div id="player"></div>
           <div class="shield"></div>
@@ -91,8 +94,10 @@
           <div id="reactLayer" class="react-layer"></div>
           <button id="unlockBtn" class="unlock" hidden>🔊 Clique para entrar no som</button>
         </div>
+        </div>
 
         <div class="now">
+          <span id="eq" class="eq" aria-hidden="true" hidden><i></i><i></i><i></i><i></i></span>
           <div class="meta">
             <div id="nowTitle" class="now-title">—</div>
             <div id="nowSub" class="sub"></div>

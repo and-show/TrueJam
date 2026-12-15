@@ -24,6 +24,7 @@
     lyricsEarlier: $('#lyricsEarlier'), lyricsLater: $('#lyricsLater'), lyricsClose: $('#lyricsClose'),
     mini: $('#mini'), miniInfo: $('#miniInfo'), miniThumb: $('#miniThumb'), miniTitle: $('#miniTitle'), miniSub: $('#miniSub'),
     miniPlay: $('#miniPlay'), miniSkip: $('#miniSkip'), miniBar: $('#miniBar'),
+    ambient: $('#ambient'), eq: $('#eq'),
     queueOpts: $('#queueOpts'), fairBtn: $('#fairBtn'), radioBtn: $('#radioBtn'),
     layout: $('.layout'), tabQueueCount: $('#tabQueueCount'), chatBadge: $('#chatBadge'),
     lastRoomBtn: $('#lastRoomBtn'), lastRoomCode: $('#lastRoomCode'),
@@ -712,6 +713,13 @@
       els.nowSub.textContent = 'A fila está vazia';
       document.title = 'TrueJam';
     }
+    // Modo ambiente (capa desfocada atrás do vídeo) e equalizador
+    const amb = cur ? `url("https://i.ytimg.com/vi/${cur.videoId}/hqdefault.jpg")` : '';
+    if (els.ambient.dataset.bg !== amb) { els.ambient.dataset.bg = amb; els.ambient.style.backgroundImage = amb || 'none'; }
+    els.ambient.classList.toggle('on', Boolean(cur));
+    els.ambient.classList.toggle('paused', !state?.playing);
+    els.eq.hidden = !cur;
+    els.eq.classList.toggle('paused', !state?.playing);
     renderFavBtn();
     updateMediaSession();
     renderLyrics();

@@ -2,6 +2,8 @@
 
 Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma Jam do Spotify.
 
+Visual em preto, verde oliva e laranja, com brilho da capa da música atrás do vídeo (no PC) e equalizador animado na música que está tocando.
+
 - Salas com link de convite
 - Fila compartilhada: qualquer um adiciona, remove (com **Desfazer**), toca agora, põe para tocar a seguir ou **arrasta pela alça ⋮⋮** para mudar a ordem (funciona com o dedo no celular)
 - Aba **Tocadas** com o histórico da sala, para adicionar de novo com um toque

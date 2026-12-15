@@ -198,7 +198,7 @@ function renderIndex(req, roomId) {
     `<meta property="og:url" content="${escAttr(url)}">`,
     `<meta property="og:image" content="${escAttr(image)}">`,
     '<meta name="twitter:card" content="summary_large_image">',
-    '<meta name="theme-color" content="#0c0c11">',
+    '<meta name="theme-color" content="#0a0a08">',
   ].join('\n  ');
   return INDEX_HTML.replace('<!--OG-->', tags);
 }
@@ -337,7 +337,7 @@ function findItem(videoId) {
 // Rooms
 // ---------------------------------------------------------------------------
 
-const COLORS = ['#a78bfa', '#f472b6', '#34d399', '#fbbf24', '#60a5fa', '#f87171', '#2dd4bf', '#fb923c', '#c084fc', '#a3e635'];
+const COLORS = ['#b9cb63', '#ff8f45', '#e9d8a6', '#7fb8a4', '#f2c94c', '#e0785a', '#a3b8e0', '#d6a2c9', '#9fd3c7', '#f4a261'];
 const rooms = new Map();
 const log = (...a) => console.log(new Date().toLocaleTimeString('pt-BR'), ...a);
 const uid = () => crypto.randomBytes(6).toString('hex');
