@@ -24,9 +24,11 @@
       <p class="tag">Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo.</p>
       <div class="perks"><span>🎶 fila juntos</span><span>🎤 letra</span><span>📻 rádio</span><span>🔥 reações</span></div>
 
-      <label>Seu nome
+      <label for="nameInput">Seu nome</label>
+      <div class="name-row">
+        <button id="landingAvatar" type="button" class="avatar pick" title="Escolher avatar e cor" aria-label="Escolher avatar e cor"></button>
         <input id="nameInput" class="field" maxlength="24" placeholder="Como te chamam?" autocomplete="nickname">
-      </label>
+      </div>
 
       <button id="lastRoomBtn" class="btn w100 last-room" hidden>↩ Voltar para a jam <b id="lastRoomCode"></b></button>
 
@@ -194,6 +196,27 @@
         <li>Toque em <b>Adicionar</b>. Pronto, o TrueJam vira um app com ícone! 🎧</li>
       </ol>
       <button id="iosClose" class="btn primary w100">Entendi</button>
+    </div>
+  </div>
+
+  <!-- Perfil: emoji + cor -->
+  <div id="profileModal" class="modal" hidden>
+    <div class="sheet profile-sheet" role="dialog" aria-labelledby="profileTitle">
+      <div class="profile-head">
+        <div id="profilePreview" class="avatar xl"></div>
+        <div>
+          <h2 id="profileTitle">Seu avatar</h2>
+          <p id="profileName" class="muted"></p>
+        </div>
+      </div>
+      <div class="pick-label">Emoji</div>
+      <div id="emojiGrid" class="emoji-grid"></div>
+      <div class="pick-label">Cor</div>
+      <div id="colorGrid" class="color-grid"></div>
+      <div class="row">
+        <button id="profileCancel" class="btn w100">Cancelar</button>
+        <button id="profileSave" class="btn primary w100">Salvar</button>
+      </div>
     </div>
   </div>
 

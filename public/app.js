@@ -29,6 +29,9 @@
     layout: $('.layout'), tabQueueCount: $('#tabQueueCount'), chatBadge: $('#chatBadge'),
     lastRoomBtn: $('#lastRoomBtn'), lastRoomCode: $('#lastRoomCode'),
     installBtn: $('#installBtn'), installTop: $('#installTop'), iosModal: $('#iosModal'), iosClose: $('#iosClose'),
+    landingAvatar: $('#landingAvatar'), profileModal: $('#profileModal'), profilePreview: $('#profilePreview'),
+    profileName: $('#profileName'), emojiGrid: $('#emojiGrid'), colorGrid: $('#colorGrid'),
+    profileCancel: $('#profileCancel'), profileSave: $('#profileSave'),
   };
 
   const ICONS = {
@@ -134,11 +137,22 @@
   const emit = (event, data) =>
     new Promise((resolve) => (data === undefined ? socket.emit(event, resolve) : socket.emit(event, data, resolve)));
 
+  const AVATARS = ['🎧', '🎸', '🥁', '🎹', '🎤', '🎷', '🎺', '🪕', '🦊', '🐼', '🐸', '🐙', '🦄', '🐯', '🐨', '🐵',
+    '🦖', '🐧', '🦉', '🐝', '🦩', '🐳', '🦋', '🌵', '🍕', '🍩', '🍉', '🥑', '🌶️', '🔥', '⚡', '🌙', '⭐', '🌈', '👽', '🤖',
+    '👻', '😎', '🤠'];
+  const AVATAR_COLORS = ['#b9cb63', '#ff8f45', '#e9d8a6', '#7fb8a4', '#f2c94c', '#e0785a', '#a3b8e0', '#d6a2c9', '#9fd3c7', '#f4a261'];
+  let profile = { avatar: localStorage.getItem('tj:avatar') || '', color: localStorage.getItem('tj:color') || '' };
+  if (!AVATARS.includes(profile.avatar)) profile.avatar = '';
+  if (!AVATAR_COLORS.includes(profile.color)) profile.color = '';
+  const initials = (name) => (name || '').trim().slice(0, 2).toUpperCase() || '?';
+  const addedBy = (it) => (it.addedAvatar ? `${it.addedAvatar} ${it.addedBy}` : it.addedBy);
+
   // ---------------------------------------------------------------------------
   // Tela inicial
   // ---------------------------------------------------------------------------
   const pathMatch = location.pathname.match(/^\/room\/([a-z0-9-]{3,32})\/?$/i);
   els.nameInput.value = localStorage.getItem('tj:name') || '';
+  els.nameInput.addEventListener('input', () => paintLanding());
   if (pathMatch) {
     roomId = pathMatch[1].toLowerCase();
     els.joinCode.textContent = roomId;
@@ -257,7 +271,7 @@
     const restore = state && (state.current || state.queue.length)
       ? { current: state.current, queue: state.queue, history: state.history, playing: state.playing, position: expectedPos(), fair: state.fair, radio: state.radio }
       : undefined;
-    const res = await emit('join', { roomId, name: myName, restore });
+    const res = await emit('join', { roomId, name: myName, avatar: profile.avatar, color: profile.color || undefined, restore });
     if (!res || res.error) return toast(res?.error || 'Não deu para entrar na sala');
     me = res.me;
     sentStatus = null; // o servidor começa como "sync": manda o status real de novo
@@ -697,7 +711,7 @@
     if (b) socket.emit('react', { emoji: b.dataset.emoji });
   });
 
-  function showReaction({ emoji, name, color }) {
+  function showReaction({ emoji, name, color, avatar }) {
     if (els.app.hidden || els.reactLayer.childElementCount > 40) return;
     const layer = els.reactLayer;
     const el = document.createElement('div');
@@ -710,7 +724,7 @@
     e.textContent = emoji;
     const n = document.createElement('span');
     n.className = 'n';
-    n.textContent = name;
+    n.textContent = avatar ? `${avatar} ${name}` : name;
     n.style.color = color;
     el.append(e, n);
     layer.appendChild(el);
@@ -725,7 +739,7 @@
     els.emptyPlayer.hidden = Boolean(cur);
     if (cur) {
       els.nowTitle.textContent = cur.title;
-      els.nowSub.textContent = [cur.author, `adicionada por ${cur.addedBy}`].filter(Boolean).join(' · ');
+      els.nowSub.textContent = [cur.author, `adicionada por ${addedBy(cur)}`].filter(Boolean).join(' · ');
       document.title = `${state.playing ? '▶' : '❚❚'} ${cur.title} — TrueJam`;
     } else {
       els.nowTitle.textContent = 'Nada tocando';
@@ -884,7 +898,7 @@
       els.miniThumb.src = `https://i.ytimg.com/vi/${cur.videoId}/mqdefault.jpg`;
       els.miniTitle.textContent = cur.title;
     }
-    els.miniSub.textContent = state.playing ? (cur.author || `por ${cur.addedBy}`) : 'Pausado';
+    els.miniSub.textContent = state.playing ? (cur.author || `por ${addedBy(cur)}`) : 'Pausado';
   }
   els.miniSkip.innerHTML = ICONS.skip;
   els.miniPlay.onclick = () => els.playBtn.click();
@@ -1085,7 +1099,7 @@
           <img src="${esc(it.thumb)}" alt="" loading="lazy">
           <div class="meta">
             <div class="item-title" title="${esc(it.title)}">${esc(it.title)}</div>
-            <div class="sub">${esc([it.duration ? fmt(it.duration) : '', it.author, `por ${it.addedBy}`].filter(Boolean).join(' · '))}</div>
+            <div class="sub">${esc([it.duration ? fmt(it.duration) : '', it.author, `por ${addedBy(it)}`].filter(Boolean).join(' · '))}</div>
           </div>
           <div class="actions">
             ${i > 0 ? `<button class="icon-btn sm" data-movenext="${esc(it.uid)}" title="Tocar a seguir">${ICONS.next}</button>` : ''}
@@ -1194,7 +1208,7 @@
           <img src="${esc(it.thumb)}" alt="" loading="lazy">
           <div class="meta">
             <div class="item-title" title="${esc(it.title)}">${esc(it.title)}</div>
-            <div class="sub">${esc([`tocou às ${new Date(it.playedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, it.author, `por ${it.addedBy}`].filter(Boolean).join(' · '))}</div>
+            <div class="sub">${esc([`tocou às ${new Date(it.playedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`, it.author, `por ${addedBy(it)}`].filter(Boolean).join(' · '))}</div>
           </div>
           <div class="actions">
             <button class="icon-btn sm" data-readd="${esc(it.videoId)}" title="Adicionar de novo no fim da fila">${ICONS.add}</button>
@@ -1217,7 +1231,7 @@
   let users = [];
   const stOf = (u) => STATUS[u.status] || STATUS.sync;
   const avatar = (u) =>
-    `<div class="avatar${me && u.id === me.id ? ' me' : ''}" style="background:${esc(u.color)}">${esc(u.name.slice(0, 2).toUpperCase())}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
+    `<div class="avatar${me && u.id === me.id ? ' me' : ''}${u.avatar ? ' emo' : ''}" style="background:${esc(u.color)}">${esc(u.avatar || initials(u.name))}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
 
   function renderUsers(list) {
     users = list;
@@ -1237,7 +1251,8 @@
         ${avatar(u)}
         <span class="nm">${esc(u.name)}${me && u.id === me.id ? ' <small>(você)</small>' : ''}</span>
         <span class="stx"><i class="dot" data-s="${stOf(u)[0]}"></i>${esc(stOf(u)[1])}</span>
-      </div>`).join('');
+      </div>`).join('') +
+      '<button type="button" class="edit-me" data-editme>✏️ Mudar meu avatar e cor</button>';
   }
 
   function toggleUsersPop(show = els.usersPop.hidden) {
@@ -1246,6 +1261,11 @@
     if (show) renderUsersPop();
   }
   els.users.addEventListener('click', () => toggleUsersPop());
+  els.usersPop.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-editme]')) return;
+    toggleUsersPop(false);
+    openProfile();
+  });
   els.users.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleUsersPop(); }
   });
@@ -1254,6 +1274,69 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleUsersPop(false); });
   renderFavs();
+
+  // ---------------------------------------------------------------------------
+  // Perfil: emoji + cor (fica salvo no aparelho e vale pra todas as jams)
+  // ---------------------------------------------------------------------------
+  let draft = null;
+
+  function paintAvatar(el, av, color, name) {
+    el.classList.toggle('emo', Boolean(av));
+    el.textContent = av || initials(name);
+    el.style.background = color || 'var(--line2)';
+  }
+  function paintLanding() { paintAvatar(els.landingAvatar, profile.avatar, profile.color, els.nameInput.value); }
+  const profileName = () => me?.name || els.nameInput.value.trim();
+
+  function openProfile() {
+    draft = { avatar: me ? me.avatar || '' : profile.avatar, color: me?.color || profile.color };
+    els.profileName.textContent = profileName()
+      ? `Assim a galera vai te ver, ${profileName()}`
+      : 'Assim a galera vai te ver na jam';
+    renderPicker();
+    els.profileModal.hidden = false;
+  }
+  function closeProfile() { els.profileModal.hidden = true; }
+
+  function renderPicker() {
+    const name = profileName();
+    els.emojiGrid.innerHTML =
+      `<button type="button" class="none" data-emo="" aria-pressed="${!draft.avatar}" title="Sem emoji: mostra suas iniciais">${esc(initials(name))}</button>` +
+      AVATARS.map((e) => `<button type="button" data-emo="${e}" aria-pressed="${draft.avatar === e}">${e}</button>`).join('');
+    els.colorGrid.innerHTML = AVATAR_COLORS.map((c) =>
+      `<button type="button" data-color="${c}" style="background:${c}" aria-pressed="${draft.color === c}" aria-label="Cor ${c}"></button>`).join('');
+    paintAvatar(els.profilePreview, draft.avatar, draft.color, name);
+  }
+
+  els.emojiGrid.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-emo]');
+    if (!b) return;
+    draft.avatar = b.dataset.emo;
+    renderPicker();
+  });
+  els.colorGrid.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-color]');
+    if (!b) return;
+    draft.color = b.dataset.color;
+    renderPicker();
+  });
+  els.profileSave.onclick = async () => {
+    profile = { avatar: draft.avatar, color: draft.color || '' };
+    localStorage.setItem('tj:avatar', profile.avatar);
+    localStorage.setItem('tj:color', profile.color);
+    closeProfile();
+    paintLanding();
+    if (!joined || !me) return;
+    const r = await emit('profile', profile);
+    if (!r || r.error) return toast(r?.error || 'Não deu para salvar agora');
+    me = r.me;
+    toast('Perfil atualizado ✨');
+  };
+  els.profileCancel.onclick = closeProfile;
+  els.profileModal.addEventListener('click', (e) => { if (e.target === els.profileModal) closeProfile(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.profileModal.hidden) closeProfile(); });
+  els.landingAvatar.onclick = openProfile;
+  paintLanding();
 
   // ---------------------------------------------------------------------------
   // Chat
@@ -1285,7 +1368,7 @@
       if (/Pulando/.test(m.text) && Date.now() - m.ts < 5000) showAddError(m.text);
     } else {
       div.className = 'msg';
-      div.innerHTML = `<span class="who" style="color:${esc(m.color)}">${esc(m.name)}</span>${esc(m.text)}<span class="at">${time}</span>`;
+      div.innerHTML = `<span class="who" style="color:${esc(m.color)}">${m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>${esc(m.text)}<span class="at">${time}</span>`;
     }
     els.messages.appendChild(div);
     if (atBottom) els.messages.scrollTop = els.messages.scrollHeight;

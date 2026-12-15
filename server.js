@@ -595,6 +595,7 @@ function sanitizeItem(it) {
     author: clean(it.author, 100),
     thumb: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
     addedBy: clean(it.addedBy, 24) || 'Alguém',
+    addedAvatar: cleanAvatar(it.addedAvatar),
     duration: Number.isFinite(it.duration) && it.duration > 0 ? it.duration : 0,
   };
 }
@@ -620,7 +621,7 @@ function restoreRoom(room, data) {
   return true;
 }
 
-function makeItem(videoId, meta, addedBy) {
+function makeItem(videoId, meta, addedBy, addedAvatar = '') {
   return {
     uid: uid(),
     videoId,
@@ -628,6 +629,7 @@ function makeItem(videoId, meta, addedBy) {
     author: meta.author,
     thumb: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
     addedBy,
+    addedAvatar,
     duration: meta.duration || 0,
   };
 }
@@ -643,7 +645,7 @@ async function importPlaylist(room, user, listId, next) {
     const details = await fetchVideoDetails(ids);
     const items = ids
       .filter((id) => details.get(id)?.embeddable && !details.get(id).live)
-      .map((id) => makeItem(id, details.get(id), user.name));
+      .map((id) => makeItem(id, details.get(id), user.name, user.avatar));
     if (!items.length) return { error: 'Nenhuma música dessa playlist pode tocar fora do YouTube 😕' };
     enqueue(room, items, next);
     const skipped = ids.length - items.length; // repetidas não contam como puladas
@@ -662,6 +664,11 @@ async function importPlaylist(room, user, listId, next) {
 }
 
 const REACTIONS = ['🔥', '😂', '❤️', '👏', '😮', '🎉'];
+
+// Perfil: um emoji (só desenhos de emoji, nada de texto) e uma das cores da paleta.
+const EMOJI_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F|\u200D){1,8}$/u;
+const cleanAvatar = (a) => (typeof a === 'string' && a.length <= 16 && EMOJI_RE.test(a) ? a : '');
+const cleanColor = (c) => (COLORS.includes(c) ? c : null);
 
 function pickColor(room) {
   const used = new Set([...room.users.values()].map((u) => u.color));
@@ -704,7 +711,13 @@ io.on('connection', (socket) => {
     if (!room.current && !room.queue.length && data.restore && restoreRoom(room, data.restore)) {
       log(`[sala ${roomId}] restaurada depois de reinício (${room.queue.length + (room.current ? 1 : 0)} músicas)`);
     }
-    user = { id: socket.id, name: clean(data.name, 24) || 'Anônimo', color: pickColor(room), status: 'sync' };
+    user = {
+      id: socket.id,
+      name: clean(data.name, 24) || 'Anônimo',
+      avatar: cleanAvatar(data.avatar),
+      color: cleanColor(data.color) || pickColor(room),
+      status: 'sync',
+    };
     room.users.set(socket.id, user);
     socket.join(roomId);
 
@@ -741,7 +754,7 @@ io.on('connection', (socket) => {
       return reply(cb, { error: 'Esse vídeo não permite ser tocado fora do YouTube 😕 Procure outro upload da mesma música.' });
     }
 
-    const item = makeItem(videoId, meta, u.name);
+    const item = makeItem(videoId, meta, u.name, u.avatar);
     enqueue(r, [item], Boolean(next));
     pushChat(r, { type: 'system', text: `${u.name} adicionou “${item.title}”${next ? ' para tocar a seguir' : ''}` });
 
@@ -876,7 +889,19 @@ io.on('connection', (socket) => {
 
   socket.on('react', inRoom(({ emoji }) => {
     if (!REACTIONS.includes(emoji) || !reactLimit()) return;
-    io.to(room.id).emit('react', { emoji, name: user.name, color: user.color });
+    io.to(room.id).emit('react', { emoji, name: user.name, color: user.color, avatar: user.avatar });
+  }));
+
+  const profileLimit = rateLimiter(6, 10000);
+  socket.on('profile', inRoom(({ avatar, color }, cb) => {
+    if (!profileLimit()) return reply(cb, { error: 'Calma, espera uns segundos para trocar de novo' });
+    user.avatar = cleanAvatar(avatar);
+    user.color = cleanColor(color) || user.color;
+    // as músicas que a pessoa já pôs na fila passam a mostrar o avatar novo
+    for (const it of [room.current, ...room.queue]) if (it && it.addedBy === user.name) it.addedAvatar = user.avatar;
+    broadcastUsers(room);
+    broadcastState(room);
+    reply(cb, { ok: true, me: user });
   }));
 
   socket.on('remove', inRoom(({ uid: itemUid }, cb) => {
@@ -940,7 +965,7 @@ io.on('connection', (socket) => {
   socket.on('chat', inRoom(({ text }) => {
     const t = clean(text, 500);
     if (!t || !chatLimit()) return;
-    pushChat(room, { type: 'user', name: user.name, color: user.color, text: t });
+    pushChat(room, { type: 'user', name: user.name, color: user.color, avatar: user.avatar, text: t });
   }));
 
   function leave() {

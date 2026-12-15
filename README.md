@@ -10,6 +10,7 @@ Visual em preto, verde oliva e laranja, com brilho da capa da música atrás do 
 - Play, pause e avançar valem para todo mundo. **Pular é por votação**: precisa de metade da sala (com 1–2 pessoas pula na hora)
 - Indicador de sincronia ao lado do título e aviso quando a conexão cai (reconecta sozinho)
 - Chat, reações com emoji (🔥 😂 ❤️ 👏 😮 🎉) e lista de quem está na sala. Uma bolinha em cada pessoa mostra se ela está **sincronizada**, **no mudo**, **sem som** (o navegador bloqueou e ela precisa tocar na tela) ou com **erro** no vídeo
+- **Perfil com avatar 🦊**: cada um escolhe um emoji e uma cor (na tela inicial, tocando no círculo ao lado do nome, ou na sala, em "Mudar meu avatar e cor" na lista de pessoas). Aparece na lista, no chat, nas reações e em "por 🦊 Ana" na fila. Fica salvo no aparelho
 - **Fila justa ⚖️**: intercala as músicas de cada pessoa (Ana, Beto, Ana, Beto…) para ninguém dominar a fila
 - **Rádio 📻**: quando a fila acaba, entram sozinhas músicas do mesmo artista de algo que a galera colocou. As músicas que alguém adiciona passam na frente das do rádio. Precisa da chave da API (cada busca gasta ~100 unidades e fica guardada por 6h)
 - **Letra sincronizada 🎤**: a letra rola junto com a música, tipo karaokê, por cima do vídeo. Vem do [lrclib.net](https://lrclib.net) (grátis, sem chave). Se a letra estiver adiantada ou atrasada, os botões −0,5s/+0,5s ajustam só para você. Nem toda música tem letra lá
@@ -69,7 +70,7 @@ A cota grátis (10.000 unidades por dia) dá cerca de 100 buscas. Adicionar um v
 - O **servidor** é quem manda. Para cada sala ele guarda a música atual, se está tocando e a posição num instante do relógio dele.
 - Cada navegador mede a diferença entre o próprio relógio e o do servidor, no estilo NTP. Com isso calcula onde a música *deveria* estar agora.
 - Cada música nova (e cada play ou avanço) é **agendada** para começar alguns instantes depois. Assim todo mundo carrega antes e começa no mesmo momento.
-- 4 vezes por segundo o navegador compara o player com essa posição. Diferenças pequenas (acima de 40ms) são corrigidas acelerando ou desacelerando 5–10%, o que não dá para ouvir. Só quando passa de 1 segundo ele pula direto para o ponto certo.
+- 4 vezes por segundo o navegador compara o player com essa posição. Diferenças pequenas (acima de 40ms; 80ms no celular) são corrigidas acelerando ou desacelerando 5–10%, o que não dá para ouvir. Só quando passa de 1 segundo (1,5s no celular) ele pula direto para o ponto certo. Se acabou de pular e atrasou de novo (internet ruim), ele alcança acelerando em vez de pular outra vez.
 - Os controles do YouTube ficam escondidos e todo comando (play, pause, avançar) passa pelo servidor. Por isso ninguém sai de sincronia sem querer.
 - Quando a música acaba, o próximo item da fila começa para todos.
 
