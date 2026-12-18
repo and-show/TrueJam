@@ -188,6 +188,28 @@ label[for="nameInput"] { margin-bottom: 6px; }
 .users-pop .edit-me:hover { background: var(--olive-soft); }
 .msg .who .em { margin-right: 3px; }
 .users .avatar.emo { font-size: 17px; }
+
+/* ---------- timeout por votação ---------- */
+.kick-bar, .timeout-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 14px; padding: 10px 12px 10px 16px; border-radius: 14px;
+  background: var(--orange-soft); border: 1px solid rgba(255, 106, 26, .45); font-size: 14px;
+}
+.kick-bar.mine { background: rgba(224, 120, 90, .18); border-color: #e0785a; }
+.kick-text { flex: 1; min-width: 180px; font-weight: 600; }
+.kick-left { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+.kick-bar .btn { padding: 7px 14px; font-size: 13px; }
+.timeout-bar { background: var(--panel2); border-color: var(--line2); color: var(--muted); }
+.avatar.to { filter: grayscale(1); opacity: .55; }
+.users-pop .stx.to { color: var(--orange-hi); }
+.users-pop .kick-btn { flex: none; font-size: 14px; opacity: .55; }
+.users-pop .kick-btn:hover { opacity: 1; }
+.users-pop .kick-btn.voted { opacity: 1; box-shadow: inset 0 0 0 1px var(--orange); background: var(--orange-soft); }
+.timed-out .reactions, .timed-out .add, .timed-out .chat-form, .timed-out .queue-opts,
+.timed-out #queue .actions, .timed-out #queue .grip, .timed-out #history .actions, .timed-out #favs .actions,
+.timed-out .controls .icon-btn.big, .timed-out #skipBtn, .timed-out #seek, .timed-out #mini .icon-btn {
+  opacity: .4; pointer-events: none;
+}
 .users-pop .avatar.emo { font-size: 15px; }
 .users-count { color: var(--muted); font-size: 13px; margin-left: 10px; }
 

@@ -360,6 +360,9 @@ function createRoom(id) {
     radio: false, // rádio: quando a fila acaba, adiciona músicas parecidas
     radioBusy: false,
     radioFailAt: 0,
+    timeouts: new Map(), // chave do aparelho -> até quando está de timeout (ms)
+    kick: null, // votação de timeout em andamento (uma por vez)
+    kickCooldown: new Map(), // chave -> até quando não dá pra abrir outra votação contra a pessoa
     emptySince: null,
   };
   rooms.set(id, room);
@@ -382,8 +385,60 @@ function setPlayback(room, playing, position, delayMs = 0) {
   room.updatedAt = Date.now() + (playing ? delayMs : 0);
 }
 
-// Para pular é preciso metade da sala (com 1 ou 2 pessoas, 1 voto basta).
-const neededVotes = (room) => Math.max(1, Math.ceil(room.users.size / 2));
+// ---------------------------------------------------------------------------
+// Timeout por votação: quem leva timeout continua ouvindo, mas não mexe em nada
+// (fila, controles, chat, reações). Vale pelo aparelho, então sair e entrar não adianta.
+// ---------------------------------------------------------------------------
+const TIMEOUT_MS = 5 * 60 * 1000;
+const KICK_VOTE_MS = 60 * 1000;
+const KICK_COOLDOWN_MS = 2 * 60 * 1000;
+const timeoutUntil = (room, u) => {
+  const t = room.timeouts.get(u.key) || 0;
+  return t > Date.now() ? t : 0;
+};
+const isTimedOut = (room, u) => timeoutUntil(room, u) > 0;
+const activeUsers = (room) => [...room.users.values()].filter((u) => !isTimedOut(room, u));
+const publicUser = (room, u) => ({ ...u, key: undefined, timeoutUntil: timeoutUntil(room, u) });
+// Maioria de quem pode votar (todo mundo menos o alvo e quem já está de timeout).
+const kickVoters = (room, k) => activeUsers(room).filter((u) => u.key !== k.targetKey);
+const kickNeeded = (room, k) => Math.floor(kickVoters(room, k).length / 2) + 1;
+function kickInfo(room) {
+  const k = room.kick;
+  if (!k) return null;
+  const voters = [...k.votes].filter((id) => room.users.has(id));
+  return { target: k.target, targetName: k.targetName, targetAvatar: k.targetAvatar, votes: voters.length, needed: kickNeeded(room, k), voters, endsAt: k.endsAt };
+}
+
+function endKick(room) {
+  if (room.kick) clearTimeout(room.kick.timer);
+  room.kick = null;
+}
+
+// Conta os votos (chamado a cada voto e quando alguém sai da sala).
+function checkKick(room) {
+  const info = kickInfo(room);
+  if (!info || info.votes < info.needed) return false;
+  const k = room.kick;
+  endKick(room);
+  const until = Date.now() + TIMEOUT_MS;
+  room.timeouts.set(k.targetKey, until);
+  for (const u of room.users.values()) if (u.key === k.targetKey) room.skipVotes.delete(u.id);
+  pushChat(room, { type: 'system', text: `⏳ ${k.targetName} levou timeout de 5 min por votação (${info.votes}/${info.needed}). Dá pra ouvir, mas não dá pra mexer em nada.` });
+  log(`[sala ${room.id}] timeout em ${k.targetName} (${info.votes}/${info.needed})`);
+  setTimeout(() => {
+    if (room.timeouts.get(k.targetKey) !== until) return;
+    room.timeouts.delete(k.targetKey);
+    if (rooms.get(room.id) !== room) return;
+    pushChat(room, { type: 'system', text: `${k.targetName} saiu do timeout` });
+    broadcastUsers(room);
+    broadcastState(room);
+  }, TIMEOUT_MS + 50);
+  broadcastUsers(room);
+  return true;
+}
+
+// Para pular é preciso metade da sala (com 1 ou 2 pessoas, 1 voto basta). Quem está de timeout não conta.
+const neededVotes = (room) => Math.max(1, Math.ceil(activeUsers(room).length / 2));
 function skipInfo(room) {
   const voters = [...room.skipVotes].filter((id) => room.users.has(id));
   return { votes: voters.length, needed: neededVotes(room), voters };
@@ -398,6 +453,7 @@ function publicState(room) {
     skip: skipInfo(room),
     fair: room.fair,
     radio: room.radio,
+    kick: kickInfo(room),
     playing: room.playing,
     position: room.position,
     updatedAt: room.updatedAt,
@@ -405,7 +461,7 @@ function publicState(room) {
 }
 
 const broadcastState = (room) => io.to(room.id).emit('state', publicState(room));
-const broadcastUsers = (room) => io.to(room.id).emit('users', [...room.users.values()]);
+const broadcastUsers = (room) => io.to(room.id).emit('users', [...room.users.values()].map((u) => publicUser(room, u)));
 
 function pushChat(room, msg) {
   const m = { id: uid(), ts: Date.now(), ...msg };
@@ -694,6 +750,16 @@ io.on('connection', (socket) => {
     }
     return fn(data || {}, cb);
   };
+  // Igual ao inRoom, mas barra quem está de timeout.
+  const act = (fn) => inRoom((data, cb) => {
+    const until = timeoutUntil(room, user);
+    if (until) {
+      const min = Math.ceil((until - Date.now()) / 60000);
+      const msg = `Você está de timeout por mais ${min} min ⏳ Dá pra ouvir, mas não dá pra mexer em nada.`;
+      return typeof cb === 'function' ? reply(cb, { error: msg }) : socket.emit('notice', msg);
+    }
+    return fn(data, cb);
+  });
 
   socket.on('ping-time', (cb) => reply(cb, Date.now()));
 
@@ -714,6 +780,7 @@ io.on('connection', (socket) => {
     user = {
       id: socket.id,
       name: clean(data.name, 24) || 'Anônimo',
+      key: /^[a-z0-9]{16,40}$/.test(data.cid) ? data.cid : socket.id,
       avatar: cleanAvatar(data.avatar),
       color: cleanColor(data.color) || pickColor(room),
       status: 'sync',
@@ -722,13 +789,13 @@ io.on('connection', (socket) => {
     socket.join(roomId);
 
     log(`[sala ${roomId}] ${user.name} entrou (${room.users.size} na sala)`);
-    reply(cb, { ok: true, me: user, chat: room.chat, state: publicState(room) });
+    reply(cb, { ok: true, me: publicUser(room, user), chat: room.chat, state: publicState(room) });
     broadcastUsers(room);
     pushChat(room, { type: 'system', text: `${user.name} entrou na jam` });
     broadcastState(room); // atualiza quantos votos são precisos para pular
   });
 
-  socket.on('add', inRoom(async ({ input, next }, cb) => {
+  socket.on('add', act(async ({ input, next }, cb) => {
     if (!addLimit()) return reply(cb, { error: 'Calma! Muitas músicas de uma vez, espera uns segundos.' });
     const r = room;
     const u = user;
@@ -763,19 +830,19 @@ io.on('connection', (socket) => {
     reply(cb, { ok: true });
   }));
 
-  socket.on('play', inRoom(() => {
+  socket.on('play', act(() => {
     if (!room.current || room.playing) return;
     setPlayback(room, true, currentPos(room), START_DELAY.resume);
     broadcastState(room);
   }));
 
-  socket.on('pause', inRoom(() => {
+  socket.on('pause', act(() => {
     if (!room.current || !room.playing) return;
     setPlayback(room, false, currentPos(room));
     broadcastState(room);
   }));
 
-  socket.on('seek', inRoom(({ time }) => {
+  socket.on('seek', act(({ time }) => {
     if (!room.current || !Number.isFinite(time)) return;
     let t = Math.max(0, time);
     if (room.current.duration) t = Math.min(t, room.current.duration);
@@ -784,7 +851,7 @@ io.on('connection', (socket) => {
   }));
 
   // Clicar de novo cancela o voto.
-  socket.on('skip', inRoom((_data, cb) => {
+  socket.on('skip', act((_data, cb) => {
     if (!room.current) return reply(cb, { error: 'Nada tocando' });
     if (room.skipVotes.has(socket.id)) {
       room.skipVotes.delete(socket.id);
@@ -808,7 +875,7 @@ io.on('connection', (socket) => {
     reply(cb, { ok: true, votes, needed });
   }));
 
-  socket.on('playNow', inRoom(({ uid: itemUid }, cb) => {
+  socket.on('playNow', act(({ uid: itemUid }, cb) => {
     const i = room.queue.findIndex((q) => q.uid === itemUid);
     if (i < 0) return reply(cb, { error: 'Essa música não está mais na fila' });
     const [item] = room.queue.splice(i, 1);
@@ -832,7 +899,7 @@ io.on('connection', (socket) => {
   }));
 
   // Arrastar para reordenar: move a música para a posição "to" da fila.
-  socket.on('move', inRoom(({ uid: itemUid, to }) => {
+  socket.on('move', act(({ uid: itemUid, to }) => {
     const i = room.queue.findIndex((q) => q.uid === itemUid);
     if (i < 0 || !Number.isInteger(to)) return;
     const [item] = room.queue.splice(i, 1);
@@ -840,7 +907,7 @@ io.on('connection', (socket) => {
     broadcastState(room);
   }));
 
-  socket.on('moveNext', inRoom(({ uid: itemUid }) => {
+  socket.on('moveNext', act(({ uid: itemUid }) => {
     const i = room.queue.findIndex((q) => q.uid === itemUid);
     if (i <= 0) return;
     const [item] = room.queue.splice(i, 1);
@@ -848,7 +915,7 @@ io.on('connection', (socket) => {
     broadcastState(room);
   }));
 
-  socket.on('shuffle', inRoom(() => {
+  socket.on('shuffle', act(() => {
     const q = room.queue;
     if (q.length < 2) return;
     for (let i = q.length - 1; i > 0; i--) {
@@ -860,7 +927,7 @@ io.on('connection', (socket) => {
   }));
 
   // Liga/desliga fila justa e rádio (vale para a sala toda).
-  socket.on('setMode', inRoom(({ fair, radio }, cb) => {
+  socket.on('setMode', act(({ fair, radio }, cb) => {
     if (typeof fair === 'boolean' && fair !== room.fair) {
       room.fair = fair;
       if (fair) fairSort(room);
@@ -887,13 +954,13 @@ io.on('connection', (socket) => {
     broadcastUsers(room);
   }));
 
-  socket.on('react', inRoom(({ emoji }) => {
+  socket.on('react', act(({ emoji }) => {
     if (!REACTIONS.includes(emoji) || !reactLimit()) return;
     io.to(room.id).emit('react', { emoji, name: user.name, color: user.color, avatar: user.avatar });
   }));
 
   const profileLimit = rateLimiter(6, 10000);
-  socket.on('profile', inRoom(({ avatar, color }, cb) => {
+  socket.on('profile', act(({ avatar, color }, cb) => {
     if (!profileLimit()) return reply(cb, { error: 'Calma, espera uns segundos para trocar de novo' });
     user.avatar = cleanAvatar(avatar);
     user.color = cleanColor(color) || user.color;
@@ -901,10 +968,10 @@ io.on('connection', (socket) => {
     for (const it of [room.current, ...room.queue]) if (it && it.addedBy === user.name) it.addedAvatar = user.avatar;
     broadcastUsers(room);
     broadcastState(room);
-    reply(cb, { ok: true, me: user });
+    reply(cb, { ok: true, me: publicUser(room, user) });
   }));
 
-  socket.on('remove', inRoom(({ uid: itemUid }, cb) => {
+  socket.on('remove', act(({ uid: itemUid }, cb) => {
     const i = room.queue.findIndex((q) => q.uid === itemUid);
     if (i < 0) return reply(cb, { error: 'Essa música já saiu da fila' });
     const [item] = room.queue.splice(i, 1);
@@ -917,7 +984,7 @@ io.on('connection', (socket) => {
     reply(cb, { ok: true, uid: item.uid, title: item.title });
   }));
 
-  socket.on('undoRemove', inRoom(({ uid: itemUid }, cb) => {
+  socket.on('undoRemove', act(({ uid: itemUid }, cb) => {
     const r = room.removed.get(itemUid);
     if (!r || Date.now() - r.at > UNDO_MS) return reply(cb, { error: 'Não dá mais para desfazer' });
     if (room.queue.length >= MAX_QUEUE) return reply(cb, { error: 'A fila está cheia' });
@@ -962,7 +1029,61 @@ io.on('connection', (socket) => {
     startNext(room);
   }));
 
-  socket.on('chat', inRoom(({ text }) => {
+  // Votar timeout: o primeiro voto abre a votação; clicar de novo tira o voto.
+  const kickLimit = rateLimiter(6, 30000);
+  socket.on('kickVote', act(({ target }, cb) => {
+    if (!kickLimit()) return reply(cb, { error: 'Calma, espera uns segundos' });
+    const now = Date.now();
+    const k = room.kick;
+    if (k && k.target !== target) return reply(cb, { error: `Já tem uma votação rolando (timeout para ${k.targetName}). Espera ela acabar.` });
+    if (k) {
+      if (k.votes.has(socket.id)) {
+        k.votes.delete(socket.id);
+        if (![...k.votes].some((id) => room.users.has(id))) {
+          endKick(room);
+          pushChat(room, { type: 'system', text: `Votação de timeout para ${k.targetName} cancelada` });
+        }
+        broadcastState(room);
+        return reply(cb, { ok: true, cancelled: true });
+      }
+      k.votes.add(socket.id);
+      if (!checkKick(room)) {
+        const info = kickInfo(room);
+        pushChat(room, { type: 'system', text: `${user.name} votou timeout para ${k.targetName} (${info.votes}/${info.needed})` });
+      }
+      broadcastState(room);
+      return reply(cb, { ok: true });
+    }
+
+    const t = room.users.get(target);
+    if (!t) return reply(cb, { error: 'Essa pessoa não está mais na sala' });
+    if (t.key === user.key) return reply(cb, { error: 'Não dá pra votar timeout em você mesmo 😅' });
+    if (isTimedOut(room, t)) return reply(cb, { error: `${t.name} já está de timeout` });
+    const draft = { targetKey: t.key };
+    if (kickVoters(room, draft).length < 2) return reply(cb, { error: 'Precisa de pelo menos 3 pessoas na sala pra votar timeout' });
+    if ((room.kickCooldown.get(t.key) || 0) > now) return reply(cb, { error: `Acabou de ter votação para ${t.name}. Espera um pouquinho.` });
+
+    room.kick = {
+      target: t.id, targetKey: t.key, targetName: t.name, targetAvatar: t.avatar,
+      votes: new Set([socket.id]), endsAt: now + KICK_VOTE_MS,
+    };
+    room.kick.timer = setTimeout(() => {
+      const info = kickInfo(room);
+      if (!info || room.kick?.targetKey !== t.key) return;
+      endKick(room);
+      room.kickCooldown.set(t.key, Date.now() + KICK_COOLDOWN_MS);
+      pushChat(room, { type: 'system', text: `Votação de timeout para ${t.name} não passou (${info.votes}/${info.needed})` });
+      broadcastState(room);
+    }, KICK_VOTE_MS);
+    const info = kickInfo(room);
+    pushChat(room, { type: 'system', text: `${user.name} abriu votação pra dar timeout de 5 min em ${t.name} (${info.votes}/${info.needed})` });
+    log(`[sala ${room.id}] ${user.name} abriu votação de timeout contra ${t.name}`);
+    checkKick(room);
+    broadcastState(room);
+    reply(cb, { ok: true });
+  }));
+
+  socket.on('chat', act(({ text }) => {
     const t = clean(text, 500);
     if (!t || !chatLimit()) return;
     pushChat(room, { type: 'user', name: user.name, color: user.color, avatar: user.avatar, text: t });
@@ -974,6 +1095,11 @@ io.on('connection', (socket) => {
     r.users.delete(socket.id);
     r.skipVotes.delete(socket.id);
     socket.leave(r.id);
+    if (r.kick) {
+      r.kick.votes.delete(socket.id);
+      if (!checkKick(r) && r.users.size && ![...r.kick.votes].some((id) => r.users.has(id))) endKick(r);
+      if (r.users.size) broadcastState(r);
+    }
     broadcastUsers(r);
     pushChat(r, { type: 'system', text: `${user.name} saiu` });
     if (r.current && r.users.size > 0) {
@@ -1002,7 +1128,9 @@ setInterval(() => {
   const now = Date.now();
   if (lyricsLimit.size > 1000) lyricsLimit.clear();
   for (const [id, r] of rooms) {
-    if (r.emptySince && now - r.emptySince > 30 * 60 * 1000) rooms.delete(id);
+    for (const [k, t] of r.timeouts) if (t < now) r.timeouts.delete(k);
+    for (const [k, t] of r.kickCooldown) if (t < now) r.kickCooldown.delete(k);
+    if (r.emptySince && now - r.emptySince > 30 * 60 * 1000) { endKick(r); rooms.delete(id); }
   }
 }, 60 * 1000);
 

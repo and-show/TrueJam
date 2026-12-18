@@ -32,6 +32,7 @@
     landingAvatar: $('#landingAvatar'), profileModal: $('#profileModal'), profilePreview: $('#profilePreview'),
     profileName: $('#profileName'), emojiGrid: $('#emojiGrid'), colorGrid: $('#colorGrid'),
     profileCancel: $('#profileCancel'), profileSave: $('#profileSave'),
+    timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
   };
 
   const ICONS = {
@@ -145,6 +146,11 @@
   if (!AVATARS.includes(profile.avatar)) profile.avatar = '';
   if (!AVATAR_COLORS.includes(profile.color)) profile.color = '';
   const initials = (name) => (name || '').trim().slice(0, 2).toUpperCase() || '?';
+  let cid = localStorage.getItem('tj:cid');
+  if (!/^[a-z0-9]{16,40}$/.test(cid || '')) {
+    cid = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => (b % 36).toString(36)).join('');
+    localStorage.setItem('tj:cid', cid);
+  }
   const addedBy = (it) => (it.addedAvatar ? `${it.addedAvatar} ${it.addedBy}` : it.addedBy);
 
   // ---------------------------------------------------------------------------
@@ -271,7 +277,7 @@
     const restore = state && (state.current || state.queue.length)
       ? { current: state.current, queue: state.queue, history: state.history, playing: state.playing, position: expectedPos(), fair: state.fair, radio: state.radio }
       : undefined;
-    const res = await emit('join', { roomId, name: myName, avatar: profile.avatar, color: profile.color || undefined, restore });
+    const res = await emit('join', { roomId, name: myName, cid, avatar: profile.avatar, color: profile.color || undefined, restore });
     if (!res || res.error) return toast(res?.error || 'Não deu para entrar na sala');
     me = res.me;
     sentStatus = null; // o servidor começa como "sync": manda o status real de novo
@@ -324,6 +330,7 @@
   socket.on('users', renderUsers);
   socket.on('chat', addChat);
   socket.on('react', showReaction);
+  socket.on('notice', (msg) => toast(msg));
 
   function setState(s) {
     const changed = !state || s.updatedAt !== state.updatedAt || s.playing !== state.playing;
@@ -331,6 +338,8 @@
     if (changed && playerReady) resetCorrection();
     renderNow();
     renderQueue();
+    renderKick();
+    if (!els.usersPop.hidden) renderUsersPop();
     renderHistory();
     renderSkip();
     renderModes();
@@ -621,6 +630,8 @@
     els.durTime.textContent = fmt(d);
     renderSyncPill();
     reportStatus();
+    if (state?.kick) renderKick();
+    if (wasTimedOut) renderTimeout();
     const icon = state?.playing ? 'pause' : 'play';
     if (els.playBtn.dataset.icon !== icon) {
       els.playBtn.dataset.icon = icon;
@@ -1230,8 +1241,9 @@
   // Bolinha em cada avatar mostra como a pessoa está ouvindo; clicar abre a lista com os detalhes.
   let users = [];
   const stOf = (u) => STATUS[u.status] || STATUS.sync;
+  const timedOut = (u) => (u.timeoutUntil || 0) > serverNow();
   const avatar = (u) =>
-    `<div class="avatar${me && u.id === me.id ? ' me' : ''}${u.avatar ? ' emo' : ''}" style="background:${esc(u.color)}">${esc(u.avatar || initials(u.name))}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
+    `<div class="avatar${me && u.id === me.id ? ' me' : ''}${u.avatar ? ' emo' : ''}${timedOut(u) ? ' to' : ''}" style="background:${esc(u.color)}">${esc(u.avatar || initials(u.name))}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
 
   function renderUsers(list) {
     users = list;
@@ -1239,7 +1251,57 @@
       `<span class="users-count">${users.length} ${users.length === 1 ? 'pessoa' : 'pessoas'} na jam</span>`;
     els.users.title = users.map((u) => `${u.name}: ${stOf(u)[1]}`).join('\n');
     if (!els.usersPop.hidden) renderUsersPop();
+    renderTimeout();
   }
+
+  // ---------------------------------------------------------------------------
+  // Timeout por votação
+  // ---------------------------------------------------------------------------
+  const myUntil = () => (me && users.find((u) => u.id === me.id)?.timeoutUntil) || 0;
+  const iAmTimedOut = () => myUntil() > serverNow();
+  let wasTimedOut = false;
+
+  function renderTimeout() {
+    const on = iAmTimedOut();
+    els.timeoutBar.hidden = !on;
+    if (on) {
+      els.timeoutBar.textContent = `⏳ Você está de timeout por ${fmt((myUntil() - serverNow()) / 1000)}. Dá pra ouvir, mas não dá pra mexer na fila, nos controles nem no chat.`;
+    }
+    if (on === wasTimedOut) return;
+    wasTimedOut = on;
+    document.body.classList.toggle('timed-out', on);
+    for (const el of [els.playBtn, els.skipBtn, els.seek, els.chatInput, els.addInput, els.addBtn, els.miniPlay, els.miniSkip]) el.disabled = on;
+    els.chatInput.placeholder = on ? 'Você está de timeout ⏳' : 'Manda uma mensagem…';
+    if (!on && me) toast('Seu timeout acabou ✅');
+    renderKick();
+  }
+
+  let kickKey = '';
+  function renderKick() {
+    const k = state?.kick;
+    els.kickBar.hidden = !k || !me;
+    if (!k || !me) { kickKey = ''; return; }
+    const mine = k.target === me.id;
+    const voted = k.voters.includes(me.id);
+    const key = [k.target, k.votes, k.needed, voted, iAmTimedOut()].join('|');
+    if (key !== kickKey) {
+      kickKey = key;
+      const who = (k.targetAvatar ? k.targetAvatar + ' ' : '') + k.targetName;
+      els.kickBar.classList.toggle('mine', mine);
+      els.kickText.textContent = mine
+        ? `🫣 A galera está votando pra te dar timeout de 5 min · ${k.votes}/${k.needed} votos`
+        : `⏳ Timeout de 5 min para ${who}? ${k.votes}/${k.needed} votos`;
+      els.kickBtn.hidden = mine || iAmTimedOut();
+      els.kickBtn.textContent = voted ? 'Tirar meu voto' : 'Votar sim';
+      els.kickBtn.classList.toggle('primary', !voted);
+    }
+    els.kickLeft.textContent = `${Math.max(0, Math.ceil((k.endsAt - serverNow()) / 1000))}s`;
+  }
+  els.kickBtn.onclick = async () => {
+    if (!state?.kick) return;
+    const r = await emit('kickVote', { target: state.kick.target });
+    if (!r || r.error) toast(r?.error || 'Não deu agora');
+  };
 
   function renderUsersPop() {
     const listening = users.filter((u) => u.status === 'ok').length;
@@ -1250,7 +1312,12 @@
       <div class="u">
         ${avatar(u)}
         <span class="nm">${esc(u.name)}${me && u.id === me.id ? ' <small>(você)</small>' : ''}</span>
-        <span class="stx"><i class="dot" data-s="${stOf(u)[0]}"></i>${esc(stOf(u)[1])}</span>
+        ${timedOut(u)
+          ? `<span class="stx to">⏳ timeout ${fmt(Math.max(0, (u.timeoutUntil - serverNow()) / 1000))}</span>`
+          : `<span class="stx"><i class="dot" data-s="${stOf(u)[0]}"></i>${esc(stOf(u)[1])}</span>`}
+        ${me && u.id !== me.id && !timedOut(u) && !iAmTimedOut()
+          ? `<button type="button" class="icon-btn sm kick-btn${state?.kick?.target === u.id && state.kick.voters.includes(me.id) ? ' voted' : ''}" data-kick="${esc(u.id)}" title="Votar timeout de 5 min para ${esc(u.name)}">⏳</button>`
+          : ''}
       </div>`).join('') +
       '<button type="button" class="edit-me" data-editme>✏️ Mudar meu avatar e cor</button>';
   }
@@ -1261,7 +1328,14 @@
     if (show) renderUsersPop();
   }
   els.users.addEventListener('click', () => toggleUsersPop());
-  els.usersPop.addEventListener('click', (e) => {
+  els.usersPop.addEventListener('click', async (e) => {
+    const k = e.target.closest('[data-kick]');
+    if (k) {
+      const r = await emit('kickVote', { target: k.dataset.kick });
+      if (!r || r.error) toast(r?.error || 'Não deu agora');
+      else if (r.cancelled) toast('Voto retirado');
+      return;
+    }
     if (!e.target.closest('[data-editme]')) return;
     toggleUsersPop(false);
     openProfile();
