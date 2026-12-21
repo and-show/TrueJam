@@ -730,3 +730,38 @@ body.tv .ambient { display: block; }
   body.tv .layout { grid-template-columns: 1fr; height: auto; }
   body.tv .player-wrap { width: 100%; max-height: none; }
 }
+
+/* ---------- jogo: adivinha a música ---------- */
+.game-chip.on { color: var(--text); border-color: var(--orange); background: var(--orange-soft); }
+.game-bar {
+  display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 14px; padding: 10px 12px 10px 16px;
+  border-radius: 14px; background: linear-gradient(90deg, rgba(138, 155, 60, .22), rgba(255, 106, 26, .16));
+  border: 1px solid rgba(185, 203, 99, .4);
+}
+.game-bar.reveal { background: linear-gradient(90deg, rgba(255, 106, 26, .25), rgba(255, 171, 61, .12)); border-color: rgba(255, 106, 26, .5); }
+.game-main { flex: 1 1 260px; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.game-text { font-weight: 700; min-width: 0; }
+.game-left { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; }
+.game-left.hurry { color: var(--orange-hi); font-weight: 700; animation: blink 1s ease-in-out infinite; }
+.game-scores { display: flex; gap: 6px; flex-wrap: wrap; }
+.game-scores .gs { padding: 3px 10px; border-radius: 999px; background: rgba(0, 0, 0, .3); font-size: 13px; white-space: nowrap; }
+.game-scores .gs.me { box-shadow: inset 0 0 0 1px var(--orange); }
+.game-scores .gs b { color: var(--orange-hi); }
+.game-scores .gs.empty { color: var(--muted); }
+.game-cover {
+  position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  background: radial-gradient(circle at 50% 40%, #2a2e1c 0%, #0d0e0a 70%); text-align: center; padding: 16px;
+}
+.gc-q {
+  font-size: clamp(60px, 14cqw, 130px); font-weight: 900; line-height: 1; color: var(--orange);
+  text-shadow: 0 0 40px rgba(255, 106, 26, .55); animation: gcPulse 1.6s ease-in-out infinite;
+}
+@keyframes gcPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+.gc-t { font-size: clamp(18px, 3.4cqw, 28px); font-weight: 800; }
+.gc-left { font-size: 15px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gc-btn { margin-top: 6px; }
+@media (hover: hover) and (min-width: 901px) { .gc-btn { display: none; } } /* no PC o chat já está do lado */
+.player-wrap { container-type: inline-size; }
+#queue .item.mystery img { opacity: .55; }
+#queue .item.mystery .item-title { color: var(--muted); font-style: italic; }
+body.game-on .msg.add-msg { filter: blur(5px); user-select: none; }

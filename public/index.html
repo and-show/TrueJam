@@ -77,6 +77,12 @@
       <button id="kickBtn" class="btn pill" hidden></button>
     </div>
 
+    <div id="gameBar" class="game-bar" hidden role="status">
+      <div class="game-main"><span id="gameText" class="game-text"></span><span id="gameLeft" class="game-left"></span></div>
+      <div id="gameScores" class="game-scores"></div>
+      <button id="gameStop" class="lt-btn" type="button" title="Parar o jogo pra todo mundo">Parar jogo</button>
+    </div>
+
     <div class="layout">
       <main class="stage">
         <div class="player-zone">
@@ -100,6 +106,12 @@
               </span>
             </div>
             <div id="lyricsBody" class="lyrics-body"></div>
+          </div>
+          <div id="gameCover" class="game-cover" hidden>
+            <div class="gc-q">?</div>
+            <div class="gc-t">Que música é essa?</div>
+            <div id="gameCoverLeft" class="gc-left"></div>
+            <button id="gameGuessBtn" class="btn primary pill gc-btn" type="button">💬 Chutar no chat</button>
           </div>
           <div id="reactLayer" class="react-layer"></div>
           <button id="unlockBtn" class="unlock" hidden>🔊 Clique para entrar no som</button>
@@ -163,6 +175,7 @@
           </div>
           <div id="queueOpts" class="queue-opts">
             <button id="shuffleBtn" class="chip" type="button" title="Embaralhar a fila" hidden>🔀 Embaralhar</button>
+            <button id="gameBtn" class="chip game-chip" type="button" title="Jogo: adivinha a música que está tocando, quem acertar primeiro no chat ganha ponto">🎮 Jogo</button>
             <button id="fairBtn" class="chip toggle" type="button" aria-pressed="false"
               title="Intercala as músicas de cada pessoa (Ana, Beto, Ana, Beto…) para ninguém dominar a fila">⚖️ Fila justa</button>
             <button id="radioBtn" class="chip toggle" type="button" aria-pressed="false" hidden

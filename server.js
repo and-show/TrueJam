@@ -374,6 +374,7 @@ function createRoom(id) {
     timeouts: new Map(), // chave do aparelho -> até quando está de timeout (ms)
     kick: null, // votação de timeout em andamento (uma por vez)
     kickCooldown: new Map(),
+    game: null, // jogo "adivinha a música" (ver startGame)
     reactBy: new Map(), // id da mensagem -> emoji -> (chave do aparelho -> nome) // chave -> até quando não dá pra abrir outra votação contra a pessoa
     emptySince: null,
   };
@@ -449,6 +450,132 @@ function checkKick(room) {
   return true;
 }
 
+// ---------------------------------------------------------------------------
+// Jogo "Adivinha a música": cada rodada é a próxima música da fila, tocando a partir
+// de ~30% (pula a introdução) com o vídeo e o nome escondidos. Quem escrever o nome
+// certo no chat primeiro ganha 3/2/1 pontos (quanto mais rápido, mais pontos).
+// ---------------------------------------------------------------------------
+const GAME_ROUND_MS = 30 * 1000;
+const GAME_REVEAL_MS = 6 * 1000;
+const GAME_MAX_ROUNDS = 10;
+
+const normGuess = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/&/g, ' e ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+function lev(a, b) {
+  if (a === b) return 0;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+// Resposta aceita: o nome da música. Título "X - Y" quase sempre é "Artista - Música";
+// só inverte se o canal for claramente o do lado direito (ex.: "Música - Artista" no canal do artista).
+function gameAnswers(item) {
+  const c = cleanSongTitle(item.title, item.author);
+  let track = c.track;
+  if (c.swapped) {
+    const flat = (x) => normGuess(x).replace(/ /g, '');
+    const ch = flat(String(item.author || '').replace(/vevo$/i, '').replace(/\s*-\s*topic$/i, ''));
+    const right = flat(c.track);
+    const left = flat(c.artist);
+    const matches = (x) => ch && x && (ch.includes(x) || x.includes(ch));
+    if (matches(right) && !matches(left)) track = c.swapped.track;
+  }
+  return [normGuess(track)].filter((x) => x.length >= 2);
+}
+function checkGuess(text, answers) {
+  const g = normGuess(text);
+  if (!g) return 'miss';
+  let close = false;
+  for (const t of answers) {
+    if (g === t || ` ${g} `.includes(` ${t} `)) return 'hit';
+    const d = lev(g, t);
+    if (d <= Math.max(1, Math.floor(t.length * 0.2))) return 'hit';
+    if (d <= Math.ceil(t.length * 0.4) || (g.length >= 4 && t.includes(g) && g.length >= t.length * 0.4)) close = true;
+  }
+  return close ? 'close' : 'miss';
+}
+
+function gameInfo(room) {
+  const g = room.game;
+  if (!g) return null;
+  return {
+    round: g.round, total: g.total, phase: g.phase, endsAt: g.endsAt,
+    scores: [...g.scores.values()].sort((a, b) => b.pts - a.pts),
+    reveal: g.phase === 'reveal' ? { title: g.title, winner: g.winner, pts: g.winnerPts } : null,
+  };
+}
+
+function startGame(room, by) {
+  const total = room.radio ? GAME_MAX_ROUNDS : Math.min(GAME_MAX_ROUNDS, room.queue.length);
+  room.game = { round: 0, total, phase: 'play', endsAt: 0, scores: new Map(), answers: [], title: '', winner: null, winnerPts: 0, timer: null };
+  pushChat(room, { type: 'system', text: `🎮 ${by} começou o Adivinha a Música! ${total} rodadas de 30s. Escreve o nome da música no chat: quem acertar primeiro ganha ponto (mais rápido = mais pontos).` });
+  log(`[sala ${room.id}] ${by} começou o jogo (${total} rodadas)`);
+  gameNextRound(room);
+}
+
+function gameNextRound(room) {
+  const g = room.game;
+  if (!g) return;
+  clearTimeout(g.timer);
+  if (g.round >= g.total || !room.queue.length) return endGame(room);
+  g.round++;
+  startNext(room);
+  const cur = room.current;
+  if (!cur) return endGame(room);
+  const off = cur.duration > 90 ? Math.floor(cur.duration * 0.3) : 0;
+  setPlayback(room, true, off, START_DELAY.newSong);
+  g.phase = 'play';
+  g.answers = gameAnswers(cur);
+  g.title = cur.title;
+  g.winner = null;
+  g.winnerPts = 0;
+  g.roundStart = Date.now() + START_DELAY.newSong;
+  g.endsAt = g.roundStart + GAME_ROUND_MS;
+  g.timer = setTimeout(() => gameReveal(room, null), g.endsAt - Date.now());
+  broadcastState(room);
+}
+
+function gameReveal(room, winner) {
+  const g = room.game;
+  if (!g || g.phase !== 'play') return;
+  clearTimeout(g.timer);
+  g.phase = 'reveal';
+  if (winner) {
+    const elapsed = Date.now() - g.roundStart;
+    const pts = elapsed < 10000 ? 3 : elapsed < 20000 ? 2 : 1;
+    const sc = g.scores.get(winner.key) || { name: winner.name, avatar: winner.avatar, pts: 0 };
+    Object.assign(sc, { name: winner.name, avatar: winner.avatar, pts: sc.pts + pts });
+    g.scores.set(winner.key, sc);
+    g.winner = winner.name;
+    g.winnerPts = pts;
+    pushChat(room, { type: 'system', text: `🎉 ${winner.name} acertou em ${Math.max(1, Math.round(elapsed / 1000))}s (+${pts})! Era “${g.title}”` });
+  } else {
+    pushChat(room, { type: 'system', text: `⏰ Ninguém acertou! Era “${g.title}”` });
+  }
+  g.endsAt = Date.now() + GAME_REVEAL_MS;
+  g.timer = setTimeout(() => gameNextRound(room), GAME_REVEAL_MS);
+  broadcastState(room);
+}
+
+function endGame(room, why) {
+  const g = room.game;
+  if (!g) return;
+  clearTimeout(g.timer);
+  room.game = null;
+  const top = [...g.scores.values()].sort((a, b) => b.pts - a.pts);
+  const medals = ['🥇', '🥈', '🥉'];
+  const board = top.length
+    ? top.map((x) => { const rank = top.findIndex((y) => y.pts === x.pts); return `${medals[rank] || `${rank + 1}º`} ${x.name} ${x.pts}`; }).join(' · ')
+    : 'ninguém pontuou 😅';
+  pushChat(room, { type: 'system', text: `🏆 Fim de jogo${why ? ` (${why})` : ''}! ${board}` });
+  log(`[sala ${room.id}] fim de jogo: ${board}`);
+  broadcastState(room);
+}
+
 // Para pular é preciso metade da sala (com 1 ou 2 pessoas, 1 voto basta). Quem está de timeout não conta.
 const neededVotes = (room) => Math.max(1, Math.ceil(activeUsers(room).length / 2));
 function skipInfo(room) {
@@ -466,6 +593,7 @@ function publicState(room) {
     fair: room.fair,
     radio: room.radio,
     kick: kickInfo(room),
+    game: gameInfo(room),
     playing: room.playing,
     position: room.position,
     updatedAt: room.updatedAt,
@@ -492,7 +620,7 @@ function startNext(room) {
   room.skipVotes.clear();
   room.current = room.queue.shift() || null;
   log(`[sala ${room.id}] tocando agora: ${room.current ? room.current.title : '(nada)'}`);
-  if (room.current?.dedicatedTo) {
+  if (room.current?.dedicatedTo && !room.game) {
     pushChat(room, { type: 'system', text: `🎁 Tocando agora “${room.current.title}”, de ${room.current.addedBy} para ${room.current.dedicatedTo}` });
   }
   setPlayback(room, Boolean(room.current), 0, wasIdle ? START_DELAY.firstSong : START_DELAY.newSong);
@@ -623,7 +751,7 @@ async function radioFill(room) {
       if (!room.radio || room.queue.length) return; // desligaram o rádio ou alguém adicionou nesse meio tempo
       room.queue.push(...pick.map((id) => makeItem(id, metaCache.get(id), RADIO_NAME)));
       log(`[sala ${room.id}] rádio: +${pick.length} (busca "${q}")`);
-      pushChat(room, { type: 'system', text: `📻 Rádio: ${pick.length} músicas parecidas com “${seed.title}”` });
+      pushChat(room, { type: 'system', text: room.game ? `📻 Rádio: mais ${pick.length} músicas pro jogo` : `📻 Rádio: ${pick.length} músicas parecidas com “${seed.title}”` });
       if (!room.current) startNext(room);
       else broadcastState(room);
       return;
@@ -844,7 +972,9 @@ io.on('connection', (socket) => {
     enqueue(r, [item], Boolean(next));
     pushChat(r, {
       type: 'system',
-      text: `${u.name} adicionou “${item.title}”${item.dedicatedTo ? ` 🎁 para ${item.dedicatedTo}` : ''}${next ? ' para tocar a seguir' : ''}`,
+      text: r.game // no jogo, o nome da música é segredo
+        ? `${u.name} adicionou uma música 🤫`
+        : `${u.name} adicionou “${item.title}”${item.dedicatedTo ? ` 🎁 para ${item.dedicatedTo}` : ''}${next ? ' para tocar a seguir' : ''}`,
     });
 
     if (!r.current) startNext(r);
@@ -864,7 +994,29 @@ io.on('connection', (socket) => {
     broadcastState(room);
   }));
 
+  // Durante o jogo, pular/avançar/tocar outra estragaria a rodada.
+  const gameBusy = (cb) => {
+    if (!room.game) return false;
+    const msg = 'Durante o jogo a rodada passa sozinha 🎮 (dá pra parar o jogo no botão 🎮)';
+    if (typeof cb === 'function') reply(cb, { error: msg });
+    else socket.emit('notice', msg);
+    return true;
+  };
+
+  socket.on('game', act(({ action }, cb) => {
+    if (action === 'stop') {
+      if (!room.game) return reply(cb, { error: 'Não tem jogo rolando' });
+      endGame(room, `${user.name} parou`);
+      return reply(cb, { ok: true });
+    }
+    if (room.game) return reply(cb, { error: 'Já tem um jogo rolando' });
+    if (!room.queue.length) return reply(cb, { error: 'Coloca umas músicas na fila primeiro: cada rodada é a próxima da fila 🎵' });
+    startGame(room, user.name);
+    reply(cb, { ok: true });
+  }));
+
   socket.on('seek', act(({ time }) => {
+    if (gameBusy()) return;
     if (!room.current || !Number.isFinite(time)) return;
     let t = Math.max(0, time);
     if (room.current.duration) t = Math.min(t, room.current.duration);
@@ -874,6 +1026,7 @@ io.on('connection', (socket) => {
 
   // Clicar de novo cancela o voto.
   socket.on('skip', act((_data, cb) => {
+    if (gameBusy(cb)) return;
     if (!room.current) return reply(cb, { error: 'Nada tocando' });
     if (room.skipVotes.has(socket.id)) {
       room.skipVotes.delete(socket.id);
@@ -898,6 +1051,7 @@ io.on('connection', (socket) => {
   }));
 
   socket.on('playNow', act(({ uid: itemUid }, cb) => {
+    if (gameBusy(cb)) return;
     const i = room.queue.findIndex((q) => q.uid === itemUid);
     if (i < 0) return reply(cb, { error: 'Essa música não está mais na fila' });
     const [item] = room.queue.splice(i, 1);
@@ -1050,6 +1204,7 @@ io.on('connection', (socket) => {
     if (!room.current || room.current.uid !== itemUid) return;
     const d = room.current.duration;
     if (d && currentPos(room) < d - 5) return; // cliente dessincronizado, ignora
+    if (room.game) return gameReveal(room, null); // música curta acabou antes do tempo
     startNext(room);
   }));
 
@@ -1067,6 +1222,10 @@ io.on('connection', (socket) => {
     const reason = code === 101 || code === 150
       ? 'foi bloqueado pelo dono para tocar fora do YouTube. Tente outro upload da mesma música (ex.: versão “lyrics” ou de outro canal)'
       : 'não pôde ser reproduzido';
+    if (room.game) {
+      pushChat(room, { type: 'system', text: 'Essa música não abriu aqui. Pulando a rodada…' });
+      return gameReveal(room, null);
+    }
     pushChat(room, { type: 'system', text: `“${room.current.title}” ${reason}. Pulando…` });
     startNext(room);
   }));
@@ -1128,6 +1287,12 @@ io.on('connection', (socket) => {
   socket.on('chat', act(({ text, replyTo }) => {
     const t = clean(text, 500);
     if (!t || !chatLimit()) return;
+    // 🎮 palpite: acerto não aparece pra ninguém (só o aviso), "quase" só pra quem chutou
+    if (room.game?.phase === 'play' && !replyTo) {
+      const res = checkGuess(t, room.game.answers);
+      if (res === 'hit') return gameReveal(room, user);
+      if (res === 'close') return socket.emit('notice', `Quase! 🔥 "${t}" tá bem perto`);
+    }
     // ↩ resposta: guarda um pedacinho da mensagem original pra mostrar em cima
     const q = replyTo && room.chat.find((m) => m.id === replyTo && m.type === 'user');
     pushChat(room, {
@@ -1177,6 +1342,7 @@ io.on('connection', (socket) => {
       }
     }
     if (r.users.size === 0) {
+      endGame(r, 'todo mundo saiu');
       // Sala vazia: congela a música para quem voltar continuar de onde parou.
       if (r.playing) setPlayback(r, false, currentPos(r));
       r.emptySince = Date.now();
@@ -1195,7 +1361,7 @@ setInterval(() => {
   for (const [id, r] of rooms) {
     for (const [k, t] of r.timeouts) if (t < now) r.timeouts.delete(k);
     for (const [k, t] of r.kickCooldown) if (t < now) r.kickCooldown.delete(k);
-    if (r.emptySince && now - r.emptySince > 30 * 60 * 1000) { endKick(r); rooms.delete(id); }
+    if (r.emptySince && now - r.emptySince > 30 * 60 * 1000) { endKick(r); endGame(r); rooms.delete(id); }
   }
 }, 60 * 1000);
 

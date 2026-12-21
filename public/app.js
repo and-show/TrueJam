@@ -36,6 +36,9 @@
     replyBar: $('#replyBar'), replyText: $('#replyText'), replyCancel: $('#replyCancel'), mentionPop: $('#mentionPop'),
     tvBtn: $('#tvBtn'), tvSide: $('#tvSide'), tvExit: $('#tvExit'), tvQr: $('#tvQr'), tvLink: $('#tvLink'),
     tvTitle: $('#tvTitle'), tvSub: $('#tvSub'), tvQueue: $('#tvQueue'), tvUsers: $('#tvUsers'),
+    gameBtn: $('#gameBtn'), gameBar: $('#gameBar'), gameText: $('#gameText'), gameLeft: $('#gameLeft'),
+    gameScores: $('#gameScores'), gameStop: $('#gameStop'), gameCover: $('#gameCover'), gameCoverLeft: $('#gameCoverLeft'),
+    gameGuessBtn: $('#gameGuessBtn'),
     nowBox: $('.now'), giftBtn: $('#giftBtn'), giftPop: $('#giftPop'),
     keysBtn: $('#keysBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
@@ -157,6 +160,9 @@
     cid = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => (b % 36).toString(36)).join('');
     localStorage.setItem('tj:cid', cid);
   }
+  // 🎮 Durante uma rodada do jogo o nome da música fica escondido em todo lugar.
+  const mystery = () => state?.game?.phase === 'play';
+  const MYSTERY = '🎵 Música misteriosa';
   const addedBy = (it) => (it.addedAvatar ? `${it.addedAvatar} ${it.addedBy}` : it.addedBy) + (it.dedicatedTo ? ` · 🎁 para ${it.dedicatedTo}` : '');
 
   // ---------------------------------------------------------------------------
@@ -661,6 +667,7 @@
     renderSyncPill();
     reportStatus();
     if (state?.kick) renderKick();
+    if (state?.game) renderGameClock();
     if (wasTimedOut) renderTimeout();
     const icon = state?.playing ? 'pause' : 'play';
     if (els.playBtn.dataset.icon !== icon) {
@@ -822,9 +829,12 @@
     els.nowBox.classList.toggle('gifted', Boolean(cur?.dedicatedTo));
     els.emptyPlayer.hidden = Boolean(cur);
     if (cur) {
-      els.nowTitle.textContent = cur.title;
-      els.nowSub.textContent = [cur.author, `adicionada por ${addedBy(cur)}`].filter(Boolean).join(' · ');
-      baseTitle = `${state.playing ? '▶' : '❚❚'} ${cur.title} — TrueJam`;
+      const hide = mystery();
+      els.nowTitle.textContent = hide ? MYSTERY : cur.title;
+      els.nowSub.textContent = hide
+        ? `🎮 Rodada ${state.game.round} de ${state.game.total} · escreve o nome no chat`
+        : [cur.author, `adicionada por ${addedBy(cur)}`].filter(Boolean).join(' · ');
+      baseTitle = hide ? '🎮 Adivinha a música — TrueJam' : `${state.playing ? '▶' : '❚❚'} ${cur.title} — TrueJam`;
     } else {
       els.nowTitle.textContent = 'Nada tocando';
       els.nowSub.textContent = 'A fila está vazia';
@@ -832,7 +842,7 @@
     }
     refreshTitle();
     // Modo ambiente (capa desfocada atrás do vídeo) e equalizador
-    const amb = cur ? `url("https://i.ytimg.com/vi/${cur.videoId}/hqdefault.jpg")` : '';
+    const amb = cur && !mystery() ? `url("https://i.ytimg.com/vi/${cur.videoId}/hqdefault.jpg")` : '';
     if (els.ambient.dataset.bg !== amb) { els.ambient.dataset.bg = amb; els.ambient.style.backgroundImage = amb || 'none'; }
     els.ambient.classList.toggle('on', Boolean(cur));
     els.ambient.classList.toggle('paused', !state?.playing);
@@ -842,6 +852,7 @@
     updateMediaSession();
     renderLyrics();
     renderMini();
+    renderGame();
   }
 
   // ---------------------------------------------------------------------------
@@ -877,7 +888,7 @@
   }
 
   async function renderLyrics() {
-    const cur = state?.current;
+    const cur = mystery() ? null : state?.current;
     els.lyricsBtn.hidden = !cur;
     els.lyricsBtn.setAttribute('aria-pressed', String(lyricsOpen));
     els.lyricsBtn.title = lyricsOpen ? 'Esconder a letra' : 'Mostrar a letra';
@@ -978,12 +989,13 @@
     els.mini.hidden = !show;
     document.body.classList.toggle('has-mini', show);
     if (!show) return;
-    if (els.mini.dataset.uid !== cur.uid) {
-      els.mini.dataset.uid = cur.uid;
-      els.miniThumb.src = `https://i.ytimg.com/vi/${cur.videoId}/mqdefault.jpg`;
-      els.miniTitle.textContent = cur.title;
+    const key = `${cur.uid}|${mystery()}`;
+    if (els.mini.dataset.uid !== key) {
+      els.mini.dataset.uid = key;
+      els.miniThumb.src = mystery() ? '/icons/icon-192.png' : `https://i.ytimg.com/vi/${cur.videoId}/mqdefault.jpg`;
+      els.miniTitle.textContent = mystery() ? MYSTERY : cur.title;
     }
-    els.miniSub.textContent = state.playing ? (cur.author || `por ${addedBy(cur)}`) : 'Pausado';
+    els.miniSub.textContent = mystery() ? `🎮 Rodada ${state.game.round} de ${state.game.total}` : state.playing ? (cur.author || `por ${addedBy(cur)}`) : 'Pausado';
   }
   els.miniSkip.innerHTML = ICONS.skip;
   els.miniPlay.onclick = () => els.playBtn.click();
@@ -1005,9 +1017,12 @@
       ms.playbackState = 'none';
       return;
     }
-    if (mediaUid !== cur.uid) {
-      mediaUid = cur.uid;
-      ms.metadata = new MediaMetadata({
+    if (mediaUid !== `${cur.uid}|${mystery()}`) {
+      mediaUid = `${cur.uid}|${mystery()}`;
+      ms.metadata = mystery() ? new MediaMetadata({
+        title: MYSTERY, artist: 'TrueJam · Adivinha a música', album: `TrueJam · jam ${roomId}`,
+        artwork: [{ src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }],
+      }) : new MediaMetadata({
         title: cur.title,
         artist: cur.author || '',
         album: `TrueJam · jam ${roomId}`,
@@ -1054,7 +1069,7 @@
   }
 
   function renderFavBtn() {
-    const cur = state?.current;
+    const cur = mystery() ? null : state?.current;
     els.favBtn.hidden = !cur;
     if (!cur) return;
     const on = isFav(cur.videoId);
@@ -1204,8 +1219,8 @@
     els.shuffleBtn.hidden = q.length < 2;
     els.tabQueueCount.textContent = q.length ? `(${q.length})` : '';
     els.queue.innerHTML = q.length
-      ? q.map((it, i) => `
-        <div class="item" data-uid="${esc(it.uid)}">
+      ? q.map((it, i) => (state.game ? { ...it, title: MYSTERY, author: '', thumb: '/icons/icon-192.png', mystery: true } : it)).map((it, i) => `
+        <div class="item${it.mystery ? ' mystery' : ''}" data-uid="${esc(it.uid)}">
           <span class="grip" data-grip title="Arraste para mudar a ordem">${ICONS.grip}</span>
           <span class="idx">${i + 1}</span>
           <img src="${esc(it.thumb)}" alt="" loading="lazy">
@@ -1358,6 +1373,52 @@
   }
 
   // ---------------------------------------------------------------------------
+  // 🎮 Jogo "Adivinha a música"
+  // ---------------------------------------------------------------------------
+  let gameKey = '';
+  function renderGame() {
+    const g = state?.game;
+    els.gameBar.hidden = !g;
+    els.gameCover.hidden = !mystery();
+    els.gameBtn.textContent = g ? '🎮 Parar jogo' : '🎮 Jogo';
+    els.gameBtn.classList.toggle('on', Boolean(g));
+    document.body.classList.toggle('game-on', Boolean(g));
+    if (!wasTimedOut) els.chatInput.placeholder = mystery() ? 'Chuta o nome da música… 🎮' : 'Manda uma mensagem… (@ chama alguém)';
+    if (!g) { gameKey = ''; return; }
+    const key = JSON.stringify([g.round, g.phase, g.scores, g.reveal]);
+    if (key !== gameKey) {
+      gameKey = key;
+      els.gameBar.classList.toggle('reveal', g.phase === 'reveal');
+      if (g.phase === 'play') {
+        els.gameText.textContent = `🎮 Rodada ${g.round}/${g.total} · que música é essa? Chuta no chat!`;
+      } else {
+        const r = g.reveal || {};
+        els.gameText.textContent = r.winner ? `🎉 ${r.winner} acertou (+${r.pts})! Era “${r.title}”` : `⏰ Ninguém acertou! Era “${r.title}”`;
+      }
+      const medals = ['🥇', '🥈', '🥉'];
+      els.gameScores.innerHTML = g.scores.length
+        ? g.scores.slice(0, 6).map((x) => `<span class="gs${me && x.name === me.name ? ' me' : ''}">${medals[g.scores.findIndex((y) => y.pts === x.pts)] || ''}${x.avatar ? esc(x.avatar) + ' ' : ''}${esc(x.name)} <b>${x.pts}</b></span>`).join('')
+        : '<span class="gs empty">ninguém pontuou ainda</span>';
+    }
+    renderGameClock();
+  }
+  function renderGameClock() {
+    const g = state?.game;
+    if (!g) return;
+    const left = Math.max(0, Math.ceil((g.endsAt - serverNow()) / 1000));
+    els.gameLeft.textContent = g.phase === 'play' ? `⏱ ${left}s` : (g.round < g.total ? `próxima em ${left}s` : 'última rodada!');
+    els.gameLeft.classList.toggle('hurry', g.phase === 'play' && left <= 10);
+    els.gameCoverLeft.textContent = `${left}s`;
+  }
+  async function toggleGame() {
+    const r = await emit('game', { action: state?.game ? 'stop' : 'start' });
+    if (!r || r.error) toast(r?.error || 'Não deu agora');
+  }
+  els.gameBtn.onclick = toggleGame;
+  els.gameStop.onclick = toggleGame;
+  els.gameGuessBtn.onclick = () => { if (isMobile()) setTab('chat'); els.chatInput.focus(); els.chatInput.scrollIntoView({ block: 'nearest' }); };
+
+  // ---------------------------------------------------------------------------
   // Modo telão: vídeo grande + QR pra galera entrar + próximas (pra TV/notebook na festa)
   // ---------------------------------------------------------------------------
   let tvOn = false;
@@ -1381,11 +1442,11 @@
   function renderTv() {
     if (!tvOn) return;
     const cur = state?.current;
-    els.tvTitle.textContent = cur ? cur.title : 'Nada tocando';
+    els.tvTitle.textContent = cur ? (mystery() ? MYSTERY : cur.title) : 'Nada tocando';
     els.tvSub.textContent = cur ? `adicionada por ${addedBy(cur)}` : 'Adiciona uma música pelo celular 👆';
     const q = (state?.queue || []).slice(0, 5);
     els.tvQueue.innerHTML = q.length
-      ? q.map((it, i) => `<div class="tv-q"><span class="n">${i + 1}</span><img src="${esc(it.thumb)}" alt=""><div><div class="t">${esc(it.title)}</div><div class="s">por ${esc(addedBy(it))}</div></div></div>`).join('') +
+      ? q.map((it) => (state.game ? { ...it, title: MYSTERY, thumb: '/icons/icon-192.png' } : it)).map((it, i) => `<div class="tv-q"><span class="n">${i + 1}</span><img src="${esc(it.thumb)}" alt=""><div><div class="t">${esc(it.title)}</div><div class="s">por ${esc(addedBy(it))}</div></div></div>`).join('') +
         ((state.queue.length > 5) ? `<div class="tv-more">+ ${state.queue.length - 5} na fila</div>` : '')
       : '<div class="tv-more">A fila está vazia</div>';
     els.tvUsers.innerHTML = users.slice(0, 12).map(avatar).join('') + `<span>${users.length} na jam</span>`;
@@ -1697,7 +1758,7 @@
     const div = document.createElement('div');
     const time = new Date(m.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     if (m.type === 'system') {
-      div.className = 'msg system';
+      div.className = /adicionou “/.test(m.text) ? 'msg system add-msg' : 'msg system'; // no jogo fica borrado (entregaria as próximas)
       div.textContent = m.text;
       if (/Pulando/.test(m.text) && Date.now() - m.ts < 5000) showAddError(m.text);
     } else {
