@@ -480,6 +480,9 @@ function startNext(room) {
   room.skipVotes.clear();
   room.current = room.queue.shift() || null;
   log(`[sala ${room.id}] tocando agora: ${room.current ? room.current.title : '(nada)'}`);
+  if (room.current?.dedicatedTo) {
+    pushChat(room, { type: 'system', text: `🎁 Tocando agora “${room.current.title}”, de ${room.current.addedBy} para ${room.current.dedicatedTo}` });
+  }
   setPlayback(room, Boolean(room.current), 0, wasIdle ? START_DELAY.firstSong : START_DELAY.newSong);
   broadcastState(room);
   if (!room.queue.length) radioFill(room); // já busca as próximas enquanto a última toca
@@ -652,6 +655,7 @@ function sanitizeItem(it) {
     thumb: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
     addedBy: clean(it.addedBy, 24) || 'Alguém',
     addedAvatar: cleanAvatar(it.addedAvatar),
+    ...(clean(it.dedicatedTo, 24) && { dedicatedTo: clean(it.dedicatedTo, 24) }),
     duration: Number.isFinite(it.duration) && it.duration > 0 ? it.duration : 0,
   };
 }
@@ -795,7 +799,7 @@ io.on('connection', (socket) => {
     broadcastState(room); // atualiza quantos votos são precisos para pular
   });
 
-  socket.on('add', act(async ({ input, next }, cb) => {
+  socket.on('add', act(async ({ input, next, dedicate }, cb) => {
     if (!addLimit()) return reply(cb, { error: 'Calma! Muitas músicas de uma vez, espera uns segundos.' });
     const r = room;
     const u = user;
@@ -822,8 +826,14 @@ io.on('connection', (socket) => {
     }
 
     const item = makeItem(videoId, meta, u.name, u.avatar);
+    // 🎁 Dedicar pra alguém da sala
+    const to = clean(dedicate, 24);
+    if (to && to !== u.name && [...r.users.values()].some((x) => x.name === to)) item.dedicatedTo = to;
     enqueue(r, [item], Boolean(next));
-    pushChat(r, { type: 'system', text: `${u.name} adicionou “${item.title}”${next ? ' para tocar a seguir' : ''}` });
+    pushChat(r, {
+      type: 'system',
+      text: `${u.name} adicionou “${item.title}”${item.dedicatedTo ? ` 🎁 para ${item.dedicatedTo}` : ''}${next ? ' para tocar a seguir' : ''}`,
+    });
 
     if (!r.current) startNext(r);
     else broadcastState(r);
@@ -975,6 +985,7 @@ io.on('connection', (socket) => {
         // a não ser que outra pessoa na sala use o mesmo nome antigo
         const shared = [...room.users.values()].some((u) => u !== user && u.name === old);
         if (!shared) for (const it of [room.current, ...room.queue]) if (it && it.addedBy === old) it.addedBy = nn;
+        if (!shared) for (const it of [room.current, ...room.queue]) if (it && it.dedicatedTo === old) it.dedicatedTo = nn;
         if (room.kick && room.kick.targetKey === user.key) room.kick.targetName = nn;
         user.name = nn;
         log(`[sala ${room.id}] ${old} agora é ${nn}`);

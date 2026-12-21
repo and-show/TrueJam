@@ -122,6 +122,7 @@
           <span id="curTime" class="time">0:00</span>
           <input id="seek" type="range" min="0" max="1000" value="0" class="seek" aria-label="Posição">
           <span id="durTime" class="time">0:00</span>
+          <button id="keysBtn" class="icon-btn ghost keys-btn" type="button" title="Atalhos de teclado (?)">⌨️</button>
           <button id="muteBtn" class="icon-btn ghost" title="Mudo"></button>
           <input id="volume" type="range" min="0" max="100" value="80" class="vol" aria-label="Volume">
         </div>
@@ -130,6 +131,10 @@
 
         <form id="addForm" class="add">
           <input id="addInput" class="field" placeholder="Cole um link do YouTube (vídeo ou playlist)" autocomplete="off">
+          <div class="gift-wrap">
+            <button id="giftBtn" class="btn gift-btn" type="button" title="Dedicar a próxima música pra alguém" aria-pressed="false" aria-haspopup="true">🎁</button>
+            <div id="giftPop" class="gift-pop" hidden></div>
+          </div>
           <button id="addBtn" class="btn primary" type="submit">Adicionar</button>
         </form>
         <p id="addError" class="add-error" hidden></p>
@@ -203,6 +208,23 @@
         <li>Toque em <b>Adicionar</b>. Pronto, o TrueJam vira um app com ícone! 🎧</li>
       </ol>
       <button id="iosClose" class="btn primary w100">Entendi</button>
+    </div>
+  </div>
+
+  <!-- Atalhos de teclado -->
+  <div id="keysModal" class="modal" hidden>
+    <div class="sheet" role="dialog" aria-labelledby="keysTitle">
+      <h2 id="keysTitle">Atalhos de teclado ⌨️</h2>
+      <dl class="keys">
+        <dt><kbd>Espaço</kbd></dt><dd>tocar / pausar</dd>
+        <dt><kbd>N</kbd></dt><dd>pular (ou votar pra pular)</dd>
+        <dt><kbd>M</kbd></dt><dd>mudo</dd>
+        <dt><kbd>L</kbd></dt><dd>mostrar / esconder a letra</dd>
+        <dt><kbd>F</kbd></dt><dd>favoritar a música</dd>
+        <dt><kbd>T</kbd></dt><dd>modo telão</dd>
+        <dt><kbd>?</kbd></dt><dd>mostrar esta lista</dd>
+      </dl>
+      <button id="keysClose" class="btn primary w100">Fechou</button>
     </div>
   </div>
 

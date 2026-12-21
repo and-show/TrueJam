@@ -33,6 +33,8 @@
     profileName: $('#profileName'), emojiGrid: $('#emojiGrid'), colorGrid: $('#colorGrid'),
     profileCancel: $('#profileCancel'), profileSave: $('#profileSave'),
     profileNameRow: $('#profileNameRow'), profileNameInput: $('#profileNameInput'),
+    nowBox: $('.now'), giftBtn: $('#giftBtn'), giftPop: $('#giftPop'),
+    keysBtn: $('#keysBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
   };
 
@@ -152,7 +154,7 @@
     cid = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => (b % 36).toString(36)).join('');
     localStorage.setItem('tj:cid', cid);
   }
-  const addedBy = (it) => (it.addedAvatar ? `${it.addedAvatar} ${it.addedBy}` : it.addedBy);
+  const addedBy = (it) => (it.addedAvatar ? `${it.addedAvatar} ${it.addedBy}` : it.addedBy) + (it.dedicatedTo ? ` · 🎁 para ${it.dedicatedTo}` : '');
 
   // ---------------------------------------------------------------------------
   // Tela inicial
@@ -616,10 +618,26 @@
     }
   };
 
+  // Atalhos de teclado (PC). Não valem enquanto digita ou com uma janela aberta.
+  const anyModalOpen = () => [...document.querySelectorAll('.modal')].some((m) => !m.hidden);
   document.addEventListener('keydown', (e) => {
-    if (els.app.hidden || e.target.closest('input, textarea')) return;
+    if (els.app.hidden || e.target.closest('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === '?') { e.preventDefault(); els.keysModal.hidden = !els.keysModal.hidden; return; }
+    if (anyModalOpen()) return;
+    const k = e.key.toLowerCase();
     if (e.code === 'Space') { e.preventDefault(); els.playBtn.click(); }
+    else if (k === 'n') els.skipBtn.click();
+    else if (k === 'm') { els.muteBtn.click(); toast(muted ? 'Mudo 🔇' : 'Som ligado 🔊'); }
+    else if (k === 'l' && !els.lyricsBtn.hidden) els.lyricsBtn.click();
+    else if (k === 'f' && !els.favBtn.hidden) els.favBtn.click();
+    else if (k === 't' && typeof toggleTv === 'function') toggleTv();
+    else return;
+    e.preventDefault();
   });
+  els.keysBtn.onclick = () => { els.keysModal.hidden = false; };
+  els.keysClose.onclick = () => { els.keysModal.hidden = true; };
+  els.keysModal.addEventListener('click', (e) => { if (e.target === els.keysModal) els.keysModal.hidden = true; });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') els.keysModal.hidden = true; });
 
   // Atualiza barra de progresso e botão de play ~4x por segundo
   setInterval(() => {
@@ -667,13 +685,45 @@
     showAddError('');
     const hadCurrent = Boolean(state?.current);
     const timeout = new Promise((r) => setTimeout(() => r({ error: 'O servidor não respondeu. Ele está ligado? Tente recarregar a página.' }), 10000));
-    const res = await Promise.race([emit('add', { input, next }), timeout]);
+    const res = await Promise.race([emit('add', { input, next, dedicate: gift || undefined }), timeout]);
     els.addBtn.disabled = false;
     if (!res || res.error) return showAddError(res?.error || 'Não deu para adicionar');
     els.addInput.value = '';
+    if (gift && !res.added) { toast(`🎁 Dedicada para ${gift}!`); setGift(''); return; }
     if (res.added) toast(`Playlist “${res.playlist}”: ${res.added} músicas na fila${res.skipped ? ` (${res.skipped} não podem tocar aqui)` : ''}`);
     else toast(next ? 'Vai tocar a seguir!' : hadCurrent ? 'Adicionada à fila!' : 'Tocando agora!');
   }
+
+  // 🎁 Dedicar: escolhe a pessoa; vale pra próxima música que você adicionar
+  let gift = '';
+  function setGift(name) {
+    gift = name;
+    els.giftBtn.setAttribute('aria-pressed', String(Boolean(name)));
+    els.giftBtn.textContent = name ? `🎁 ${name}` : '🎁';
+    els.giftBtn.title = name ? `A próxima música vai dedicada para ${name} (clique pra mudar)` : 'Dedicar a próxima música pra alguém';
+  }
+  function renderGiftPop() {
+    const others = users.filter((u) => !me || u.id !== me.id);
+    els.giftPop.innerHTML = '<div class="head">Dedicar a próxima música para:</div>' + (others.length
+      ? others.map((u) => `<button type="button" class="g${gift === u.name ? ' on' : ''}" data-gift="${esc(u.name)}">${avatar(u)}<span>${esc(u.name)}</span></button>`).join('') +
+        (gift ? '<button type="button" class="g none" data-gift="">Não dedicar</button>' : '')
+      : '<div class="empty-g">Chama a galera pra jam primeiro 😄</div>');
+  }
+  els.giftBtn.onclick = (e) => {
+    e.stopPropagation();
+    els.giftPop.hidden = !els.giftPop.hidden;
+    if (!els.giftPop.hidden) renderGiftPop();
+  };
+  els.giftPop.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const b = e.target.closest('[data-gift]');
+    if (!b) return;
+    setGift(b.dataset.gift);
+    els.giftPop.hidden = true;
+    if (gift) { toast(`Agora escolhe a música pra ${gift} 🎁`); els.addInput.focus(); }
+  });
+  document.addEventListener('click', () => { els.giftPop.hidden = true; });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') els.giftPop.hidden = true; });
 
   async function search(q) {
     els.addBtn.disabled = true;
@@ -746,8 +796,15 @@
   // ---------------------------------------------------------------------------
   // Renderização
   // ---------------------------------------------------------------------------
+  let lastGiftUid = null;
   function renderNow() {
     const cur = state?.current;
+    // Alguém dedicou essa música pra mim
+    if (cur && cur.uid !== lastGiftUid) {
+      lastGiftUid = cur.uid;
+      if (cur.dedicatedTo && me && cur.dedicatedTo === me.name) toast(`🎁 ${cur.addedBy} dedicou essa música pra você!`);
+    }
+    els.nowBox.classList.toggle('gifted', Boolean(cur?.dedicatedTo));
     els.emptyPlayer.hidden = Boolean(cur);
     if (cur) {
       els.nowTitle.textContent = cur.title;
@@ -995,9 +1052,35 @@
     toggleFav(cur);
   };
 
+  // Abrir uma lista no YouTube como playlist (até 50) ou copiar como texto pra mandar pros amigos.
+  const listTools = (kind) => `<div class="list-tools">
+      <button type="button" class="chip" data-ytlist="${kind}" title="Abre todas no YouTube numa playlist (até 50). De lá dá pra salvar na sua conta.">▶ Abrir no YouTube</button>
+      <button type="button" class="chip" data-copylist="${kind}" title="Copia os nomes e links pra colar no WhatsApp/Discord">📋 Copiar lista</button>
+    </div>`;
+  const listItems = (kind) => (kind === 'favs' ? favs : [...(state?.history || [])].reverse()); // tocadas: na ordem em que tocaram
+  async function listAction(b) {
+    const kind = b.dataset.ytlist || b.dataset.copylist;
+    const items = listItems(kind);
+    if (!items.length) return;
+    if (b.dataset.ytlist) {
+      const ids = [...new Set(items.map((it) => it.videoId))].slice(0, 50);
+      window.open(`https://www.youtube.com/watch_videos?video_ids=${ids.join(',')}`, '_blank', 'noopener');
+      if (items.length > 50) toast('O YouTube só aceita 50 de uma vez: abri as primeiras 50');
+      return;
+    }
+    const head = kind === 'favs' ? '❤️ Minhas favoritas no TrueJam' : `🎧 Tocou na jam ${roomId}`;
+    const text = [head, ...items.map((it, i) => `${i + 1}. ${it.title} — https://youtu.be/${it.videoId}`)].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(`Lista copiada (${items.length} músicas) 📋`);
+    } catch {
+      prompt('Copie a lista:', text);
+    }
+  }
+
   function renderFavs() {
     els.favs.innerHTML = favs.length
-      ? favs.map((it) => `
+      ? listTools('favs') + favs.map((it) => `
         <div class="item">
           <img src="https://i.ytimg.com/vi/${esc(it.videoId)}/mqdefault.jpg" alt="" loading="lazy">
           <div class="meta">
@@ -1015,6 +1098,7 @@
   els.favs.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.ytlist || b.dataset.copylist) return listAction(b);
     if (b.dataset.favadd) addVideo(b.dataset.favadd);
     if (b.dataset.favnext) addVideo(b.dataset.favnext, true);
     if (b.dataset.unfav) toggleFav(favs.find((f) => f.videoId === b.dataset.unfav));
@@ -1215,7 +1299,7 @@
   function renderHistory() {
     const h = state?.history || [];
     els.history.innerHTML = h.length
-      ? h.map((it) => `
+      ? listTools('history') + h.map((it) => `
         <div class="item">
           <img src="${esc(it.thumb)}" alt="" loading="lazy">
           <div class="meta">
@@ -1234,6 +1318,7 @@
   els.history.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.ytlist || b.dataset.copylist) return listAction(b);
     if (b.dataset.readd) addVideo(b.dataset.readd);
     if (b.dataset.readdnext) addVideo(b.dataset.readdnext, true);
     if (b.dataset.histfav) toggleFav((state?.history || []).find((h) => h.uid === b.dataset.histfav));
