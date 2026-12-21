@@ -362,7 +362,8 @@ function createRoom(id) {
     radioFailAt: 0,
     timeouts: new Map(), // chave do aparelho -> até quando está de timeout (ms)
     kick: null, // votação de timeout em andamento (uma por vez)
-    kickCooldown: new Map(), // chave -> até quando não dá pra abrir outra votação contra a pessoa
+    kickCooldown: new Map(),
+    reactBy: new Map(), // id da mensagem -> emoji -> (chave do aparelho -> nome) // chave -> até quando não dá pra abrir outra votação contra a pessoa
     emptySince: null,
   };
   rooms.set(id, room);
@@ -466,7 +467,7 @@ const broadcastUsers = (room) => io.to(room.id).emit('users', [...room.users.val
 function pushChat(room, msg) {
   const m = { id: uid(), ts: Date.now(), ...msg };
   room.chat.push(m);
-  if (room.chat.length > 100) room.chat.shift();
+  if (room.chat.length > 100) room.reactBy.delete(room.chat.shift().id);
   io.to(room.id).emit('chat', m);
 }
 
@@ -1113,10 +1114,33 @@ io.on('connection', (socket) => {
     reply(cb, { ok: true });
   }));
 
-  socket.on('chat', act(({ text }) => {
+  socket.on('chat', act(({ text, replyTo }) => {
     const t = clean(text, 500);
     if (!t || !chatLimit()) return;
-    pushChat(room, { type: 'user', name: user.name, color: user.color, avatar: user.avatar, text: t });
+    // ↩ resposta: guarda um pedacinho da mensagem original pra mostrar em cima
+    const q = replyTo && room.chat.find((m) => m.id === replyTo && m.type === 'user');
+    pushChat(room, {
+      type: 'user', name: user.name, color: user.color, avatar: user.avatar, text: t,
+      ...(q && { reply: { id: q.id, name: q.name, text: q.text.slice(0, 90) } }),
+    });
+  }));
+
+  // Reagir a uma mensagem do chat (clicar de novo tira a reação)
+  const CHAT_REACTS = ['👍', '😂', '❤️', '🔥', '😮', '😢'];
+  const chatReactLimit = rateLimiter(15, 10000);
+  socket.on('chatReact', act(({ id, emoji }) => {
+    if (!CHAT_REACTS.includes(emoji) || !chatReactLimit()) return;
+    const m = room.chat.find((x) => x.id === id && x.type === 'user');
+    if (!m) return;
+    let by = room.reactBy.get(id);
+    if (!by) room.reactBy.set(id, (by = new Map()));
+    let who = by.get(emoji);
+    if (!who) by.set(emoji, (who = new Map()));
+    if (who.has(user.key)) who.delete(user.key);
+    else who.set(user.key, user.name);
+    if (!who.size) by.delete(emoji);
+    m.reacts = Object.fromEntries([...by].map(([e, w]) => [e, [...w.values()]]));
+    io.to(room.id).emit('chatReact', { id, reacts: m.reacts });
   }));
 
   function leave() {

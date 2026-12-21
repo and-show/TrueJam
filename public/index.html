@@ -176,8 +176,13 @@
       <aside class="panel chat">
         <div class="panel-head"><h2>Chat</h2></div>
         <div id="messages" class="messages"></div>
+        <div id="replyBar" class="reply-bar" hidden>
+          <span id="replyText" class="reply-text"></span>
+          <button id="replyCancel" class="lt-btn" type="button" title="Cancelar resposta" aria-label="Cancelar resposta">✕</button>
+        </div>
         <form id="chatForm" class="chat-form">
-          <input id="chatInput" class="field" placeholder="Manda uma mensagem…" maxlength="500" autocomplete="off">
+          <div id="mentionPop" class="mention-pop" hidden></div>
+          <input id="chatInput" class="field" placeholder="Manda uma mensagem… (@ chama alguém)" maxlength="500" autocomplete="off">
           <button class="btn primary" type="submit">Enviar</button>
         </form>
       </aside>

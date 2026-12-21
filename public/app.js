@@ -33,6 +33,7 @@
     profileName: $('#profileName'), emojiGrid: $('#emojiGrid'), colorGrid: $('#colorGrid'),
     profileCancel: $('#profileCancel'), profileSave: $('#profileSave'),
     profileNameRow: $('#profileNameRow'), profileNameInput: $('#profileNameInput'),
+    replyBar: $('#replyBar'), replyText: $('#replyText'), replyCancel: $('#replyCancel'), mentionPop: $('#mentionPop'),
     nowBox: $('.now'), giftBtn: $('#giftBtn'), giftPop: $('#giftPop'),
     keysBtn: $('#keysBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
@@ -285,6 +286,7 @@
     me = res.me;
     sentStatus = null; // o servidor começa como "sync": manda o status real de novo
     els.messages.innerHTML = '';
+    msgById.clear();
     res.chat.forEach(addChat);
     await syncClock();
     setState(res.state);
@@ -334,6 +336,12 @@
   socket.on('chat', addChat);
   socket.on('react', showReaction);
   socket.on('notice', (msg) => toast(msg));
+  socket.on('chatReact', ({ id, reacts }) => {
+    const m = msgById.get(id);
+    if (m) m.reacts = reacts;
+    const el = els.messages.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (el) renderMsgReacts(el, reacts);
+  });
 
   function setState(s) {
     const changed = !state || s.updatedAt !== state.updatedAt || s.playing !== state.playing;
@@ -797,6 +805,10 @@
   // Renderização
   // ---------------------------------------------------------------------------
   let lastGiftUid = null;
+  let baseTitle = 'TrueJam';
+  let mentionUnread = 0;
+  function refreshTitle() { document.title = (mentionUnread ? `(${mentionUnread}) 💬 ` : '') + baseTitle; }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && mentionUnread) { mentionUnread = 0; refreshTitle(); } });
   function renderNow() {
     const cur = state?.current;
     // Alguém dedicou essa música pra mim
@@ -809,12 +821,13 @@
     if (cur) {
       els.nowTitle.textContent = cur.title;
       els.nowSub.textContent = [cur.author, `adicionada por ${addedBy(cur)}`].filter(Boolean).join(' · ');
-      document.title = `${state.playing ? '▶' : '❚❚'} ${cur.title} — TrueJam`;
+      baseTitle = `${state.playing ? '▶' : '❚❚'} ${cur.title} — TrueJam`;
     } else {
       els.nowTitle.textContent = 'Nada tocando';
       els.nowSub.textContent = 'A fila está vazia';
-      document.title = 'TrueJam';
+      baseTitle = 'TrueJam';
     }
+    refreshTitle();
     // Modo ambiente (capa desfocada atrás do vídeo) e equalizador
     const amb = cur ? `url("https://i.ytimg.com/vi/${cur.videoId}/hqdefault.jpg")` : '';
     if (els.ambient.dataset.bg !== amb) { els.ambient.dataset.bg = amb; els.ambient.style.backgroundImage = amb || 'none'; }
@@ -1530,6 +1543,111 @@
   }
   document.querySelectorAll('.mtab').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
 
+  // ---- chat turbinado: responder, reagir e @menção ----
+  const CHAT_REACTS = ['👍', '😂', '❤️', '🔥', '😮', '😢'];
+  const msgById = new Map();
+  const reEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let replyTo = null;
+
+  function withMentions(text) {
+    const html = esc(text);
+    const names = [...new Set([...users.map((u) => u.name), me?.name].filter(Boolean))].sort((x, y) => y.length - x.length);
+    if (!names.length) return html;
+    const re = new RegExp(`@(${names.map((n) => reEsc(esc(n))).join('|')})(?![\\p{L}\\p{N}])`, 'giu');
+    return html.replace(re, (all, n) => `<span class="mention${me && n.toLowerCase() === esc(me.name).toLowerCase() ? ' me' : ''}">${all}</span>`);
+  }
+  const mentionsMe = (m) => Boolean(me && m.name !== me.name &&
+    (new RegExp(`@${reEsc(me.name)}(?![\\p{L}\\p{N}])`, 'iu').test(m.text) || m.reply?.name === me.name));
+
+  function renderMsgReacts(el, reacts) {
+    const box = el.querySelector('.mreacts');
+    if (!box) return;
+    const list = Object.entries(reacts || {});
+    box.hidden = !list.length;
+    box.innerHTML = list.map(([e, names]) =>
+      `<button type="button" class="mr${me && names.includes(me.name) ? ' on' : ''}" data-mreact="${e}" title="${esc(names.join(', '))}">${e} ${names.length}</button>`).join('');
+  }
+
+  function startReply(id) {
+    const m = msgById.get(id);
+    if (!m) return;
+    replyTo = id;
+    els.replyText.textContent = `↩ Respondendo ${m.name}: ${m.text.length > 60 ? m.text.slice(0, 60) + '…' : m.text}`;
+    els.replyBar.hidden = false;
+    if (isMobile()) setTab('chat');
+    els.chatInput.focus();
+  }
+  function cancelReply() { replyTo = null; els.replyBar.hidden = true; }
+  els.replyCancel.onclick = cancelReply;
+
+  els.messages.addEventListener('click', (e) => {
+    const msg = e.target.closest('.msg[data-id]');
+    const r = e.target.closest('[data-mreact]');
+    if (r && msg) { socket.emit('chatReact', { id: msg.dataset.id, emoji: r.dataset.mreact }); msg.classList.remove('open'); return; }
+    if (e.target.closest('[data-reply]') && msg) { msg.classList.remove('open'); startReply(msg.dataset.id); return; }
+    const j = e.target.closest('[data-jump]');
+    if (j) {
+      const t = els.messages.querySelector(`[data-id="${CSS.escape(j.dataset.jump)}"]`);
+      if (t) { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); t.classList.add('flash'); setTimeout(() => t.classList.remove('flash'), 1400); }
+      return;
+    }
+    // no celular não tem "passar o mouse": tocar na mensagem mostra os botões
+    if (msg && matchMedia('(hover: none)').matches) {
+      els.messages.querySelectorAll('.msg.open').forEach((x) => x !== msg && x.classList.remove('open'));
+      msg.classList.toggle('open');
+    }
+  });
+
+  // @ autocompletar
+  let mentionList = [];
+  let mentionSel = 0;
+  function mentionQuery() {
+    const before = els.chatInput.value.slice(0, els.chatInput.selectionStart);
+    const m = before.match(/(?:^|\s)@([^@\n]{0,24})$/);
+    return m ? m[1] : null;
+  }
+  function renderMentionPop() {
+    const q = mentionQuery();
+    mentionList = q === null ? [] : users.filter((u) => (!me || u.id !== me.id) && u.name.toLowerCase().startsWith(q.toLowerCase())).slice(0, 6);
+    mentionSel = Math.min(mentionSel, Math.max(0, mentionList.length - 1));
+    els.mentionPop.hidden = !mentionList.length;
+    els.mentionPop.innerHTML = mentionList.map((u, i) =>
+      `<button type="button" class="mp${i === mentionSel ? ' on' : ''}" data-mention="${esc(u.name)}">${avatar(u)}<span>${esc(u.name)}</span></button>`).join('');
+  }
+  function pickMention(name) {
+    const pos = els.chatInput.selectionStart;
+    const v = els.chatInput.value;
+    const before = v.slice(0, pos).replace(/@([^@\n]{0,24})$/, () => `@${name} `);
+    els.chatInput.value = before + v.slice(pos);
+    els.chatInput.setSelectionRange(before.length, before.length);
+    els.mentionPop.hidden = true;
+    mentionList = [];
+    els.chatInput.focus();
+  }
+  els.chatInput.addEventListener('input', () => { mentionSel = 0; renderMentionPop(); });
+  els.chatInput.addEventListener('blur', () => setTimeout(() => { els.mentionPop.hidden = true; }, 150));
+  els.chatInput.addEventListener('keydown', (e) => {
+    if (els.mentionPop.hidden || !mentionList.length) {
+      if (e.key === 'Escape' && replyTo) cancelReply();
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      mentionSel = (mentionSel + (e.key === 'ArrowDown' ? 1 : -1) + mentionList.length) % mentionList.length;
+      renderMentionPop();
+    } else if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      pickMention(mentionList[mentionSel].name);
+    } else if (e.key === 'Escape') {
+      els.mentionPop.hidden = true;
+    }
+  });
+  els.mentionPop.addEventListener('mousedown', (e) => e.preventDefault()); // não tira o foco do campo
+  els.mentionPop.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mention]');
+    if (b) pickMention(b.dataset.mention);
+  });
+
   function addChat(m) {
     const atBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 60;
     const div = document.createElement('div');
@@ -1539,8 +1657,26 @@
       div.textContent = m.text;
       if (/Pulando/.test(m.text) && Date.now() - m.ts < 5000) showAddError(m.text);
     } else {
-      div.className = 'msg';
-      div.innerHTML = `<span class="who" style="color:${esc(m.color)}">${m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>${esc(m.text)}<span class="at">${time}</span>`;
+      msgById.set(m.id, m);
+      const forMe = mentionsMe(m);
+      div.className = `msg${forMe ? ' mention-me' : ''}`;
+      div.dataset.id = m.id;
+      div.innerHTML =
+        (m.reply ? `<div class="quote" data-jump="${esc(m.reply.id)}" title="Ver a mensagem original">↩ <b>${esc(m.reply.name)}</b> ${esc(m.reply.text)}</div>` : '') +
+        `<span class="who" style="color:${esc(m.color)}">${m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>` +
+        `<span class="txt">${withMentions(m.text)}</span><span class="at">${time}</span>` +
+        '<div class="mreacts" hidden></div>' +
+        `<div class="mtools"><button type="button" data-reply title="Responder">↩</button>${CHAT_REACTS.map((e) => `<button type="button" data-mreact="${e}" title="Reagir com ${e}">${e}</button>`).join('')}</div>`;
+      renderMsgReacts(div, m.reacts);
+      // Alguém me chamou (@nome ou respondeu minha mensagem)
+      if (forMe && Date.now() - m.ts < 5000) {
+        const chatVisible = !document.hidden && (!isMobile() || activeTab === 'chat');
+        if (!chatVisible) {
+          toast(`💬 ${m.name} te chamou: ${m.text.length > 60 ? m.text.slice(0, 60) + '…' : m.text}`);
+          navigator.vibrate?.(120);
+        }
+        if (document.hidden) { mentionUnread++; refreshTitle(); }
+      }
     }
     els.messages.appendChild(div);
     if (atBottom) els.messages.scrollTop = els.messages.scrollHeight;
@@ -1555,7 +1691,9 @@
     e.preventDefault();
     const text = els.chatInput.value.trim();
     if (!text) return;
-    socket.emit('chat', { text });
+    socket.emit('chat', { text, replyTo: replyTo || undefined });
     els.chatInput.value = '';
+    cancelReply();
+    els.mentionPop.hidden = true;
   });
 })();
