@@ -779,7 +779,7 @@ io.on('connection', (socket) => {
     }
     user = {
       id: socket.id,
-      name: clean(data.name, 24) || 'Anônimo',
+      name: [RADIO_NAME, ''].includes(clean(data.name, 24)) ? 'Anônimo' : clean(data.name, 24),
       key: /^[a-z0-9]{16,40}$/.test(data.cid) ? data.cid : socket.id,
       avatar: cleanAvatar(data.avatar),
       color: cleanColor(data.color) || pickColor(room),
@@ -960,8 +960,27 @@ io.on('connection', (socket) => {
   }));
 
   const profileLimit = rateLimiter(6, 10000);
-  socket.on('profile', act(({ avatar, color }, cb) => {
+  const renameLimit = rateLimiter(3, 60000);
+  socket.on('profile', act(({ avatar, color, name }, cb) => {
     if (!profileLimit()) return reply(cb, { error: 'Calma, espera uns segundos para trocar de novo' });
+    // Trocar o nick sem sair da sala (o nome some de "undefined" = não mexe)
+    if (name !== undefined) {
+      const nn = clean(name, 24);
+      if (!nn) return reply(cb, { error: 'O nome não pode ficar vazio' });
+      if (nn === RADIO_NAME) return reply(cb, { error: 'Esse nome é do rádio 📻 Escolhe outro' });
+      const old = user.name;
+      if (nn !== old) {
+        if (!renameLimit()) return reply(cb, { error: 'Calma! Dá pra trocar de nome 3 vezes por minuto' });
+        // as músicas dela na fila passam pro nome novo (a fila justa agrupa por nome),
+        // a não ser que outra pessoa na sala use o mesmo nome antigo
+        const shared = [...room.users.values()].some((u) => u !== user && u.name === old);
+        if (!shared) for (const it of [room.current, ...room.queue]) if (it && it.addedBy === old) it.addedBy = nn;
+        if (room.kick && room.kick.targetKey === user.key) room.kick.targetName = nn;
+        user.name = nn;
+        log(`[sala ${room.id}] ${old} agora é ${nn}`);
+        pushChat(room, { type: 'system', text: `${old} agora é ${nn}` });
+      }
+    }
     user.avatar = cleanAvatar(avatar);
     user.color = cleanColor(color) || user.color;
     // as músicas que a pessoa já pôs na fila passam a mostrar o avatar novo

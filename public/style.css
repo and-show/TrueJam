@@ -186,6 +186,9 @@ label[for="nameInput"] { margin-bottom: 6px; }
   border: 1px dashed var(--line2); background: transparent; color: var(--olive-hi); font-weight: 600; cursor: pointer;
 }
 .users-pop .edit-me:hover { background: var(--olive-soft); }
+.users-pop .u.mine { cursor: pointer; border-radius: 10px; }
+.users-pop .u.mine:hover { background: var(--panel2); }
+.profile-name { margin-bottom: 12px; }
 .msg .who .em { margin-right: 3px; }
 .users .avatar.emo { font-size: 17px; }
 

@@ -32,6 +32,7 @@
     landingAvatar: $('#landingAvatar'), profileModal: $('#profileModal'), profilePreview: $('#profilePreview'),
     profileName: $('#profileName'), emojiGrid: $('#emojiGrid'), colorGrid: $('#colorGrid'),
     profileCancel: $('#profileCancel'), profileSave: $('#profileSave'),
+    profileNameRow: $('#profileNameRow'), profileNameInput: $('#profileNameInput'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
   };
 
@@ -1309,7 +1310,7 @@
       ? `${listening} de ${users.length} ${users.length === 1 ? 'ouvindo' : 'ouvindo junto'}`
       : `${users.length} ${users.length === 1 ? 'pessoa' : 'pessoas'} na jam`;
     els.usersPop.innerHTML = `<div class="head">${head}</div>` + users.map((u) => `
-      <div class="u">
+      <div class="u${me && u.id === me.id ? ' mine' : ''}"${me && u.id === me.id ? ' data-editname title="Trocar meu nome"' : ''}>
         ${avatar(u)}
         <span class="nm">${esc(u.name)}${me && u.id === me.id ? ' <small>(você)</small>' : ''}</span>
         ${timedOut(u)
@@ -1319,7 +1320,7 @@
           ? `<button type="button" class="icon-btn sm kick-btn${state?.kick?.target === u.id && state.kick.voters.includes(me.id) ? ' voted' : ''}" data-kick="${esc(u.id)}" title="Votar timeout de 5 min para ${esc(u.name)}">⏳</button>`
           : ''}
       </div>`).join('') +
-      '<button type="button" class="edit-me" data-editme>✏️ Mudar meu avatar e cor</button>';
+      '<button type="button" class="edit-me" data-editme>✏️ Mudar nome, avatar e cor</button>';
   }
 
   function toggleUsersPop(show = els.usersPop.hidden) {
@@ -1336,9 +1337,10 @@
       else if (r.cancelled) toast('Voto retirado');
       return;
     }
-    if (!e.target.closest('[data-editme]')) return;
+    const edit = e.target.closest('[data-editme], [data-editname]');
+    if (!edit) return;
     toggleUsersPop(false);
-    openProfile();
+    openProfile(edit.hasAttribute('data-editname'));
   });
   els.users.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleUsersPop(); }
@@ -1360,20 +1362,25 @@
     el.style.background = color || 'var(--line2)';
   }
   function paintLanding() { paintAvatar(els.landingAvatar, profile.avatar, profile.color, els.nameInput.value); }
-  const profileName = () => me?.name || els.nameInput.value.trim();
+  const inRoom = () => Boolean(joined && me);
+  const profileName = () => (inRoom() ? els.profileNameInput.value.trim() || me.name : els.nameInput.value.trim());
 
-  function openProfile() {
+  function openProfile(focusName) {
     draft = { avatar: me ? me.avatar || '' : profile.avatar, color: me?.color || profile.color };
-    els.profileName.textContent = profileName()
-      ? `Assim a galera vai te ver, ${profileName()}`
-      : 'Assim a galera vai te ver na jam';
+    // Na sala dá pra trocar o nick aqui mesmo; na tela inicial o nome fica no campo de lá.
+    els.profileNameRow.hidden = !inRoom();
+    if (inRoom()) els.profileNameInput.value = me.name;
     renderPicker();
     els.profileModal.hidden = false;
+    if (focusName === true && inRoom()) { els.profileNameInput.focus(); els.profileNameInput.select(); }
   }
+  els.profileNameInput.addEventListener('input', () => renderPicker());
+  els.profileNameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') els.profileSave.click(); });
   function closeProfile() { els.profileModal.hidden = true; }
 
   function renderPicker() {
     const name = profileName();
+    els.profileName.textContent = name ? `Assim a galera vai te ver, ${name}` : 'Assim a galera vai te ver na jam';
     els.emojiGrid.innerHTML =
       `<button type="button" class="none" data-emo="" aria-pressed="${!draft.avatar}" title="Sem emoji: mostra suas iniciais">${esc(initials(name))}</button>` +
       AVATARS.map((e) => `<button type="button" data-emo="${e}" aria-pressed="${draft.avatar === e}">${e}</button>`).join('');
@@ -1395,16 +1402,22 @@
     renderPicker();
   });
   els.profileSave.onclick = async () => {
+    const newName = inRoom() ? els.profileNameInput.value.trim() : null;
+    if (newName === '') { els.profileNameInput.focus(); return toast('O nome não pode ficar vazio'); }
     profile = { avatar: draft.avatar, color: draft.color || '' };
     localStorage.setItem('tj:avatar', profile.avatar);
     localStorage.setItem('tj:color', profile.color);
     closeProfile();
     paintLanding();
     if (!joined || !me) return;
-    const r = await emit('profile', profile);
+    const renamed = newName && newName !== me.name;
+    const r = await emit('profile', { ...profile, name: newName });
     if (!r || r.error) return toast(r?.error || 'Não deu para salvar agora');
     me = r.me;
-    toast('Perfil atualizado ✨');
+    myName = me.name; // reconectando, entra com o nome novo
+    localStorage.setItem('tj:name', me.name);
+    els.nameInput.value = me.name;
+    toast(renamed ? `Agora você é ${me.name} ✨` : 'Perfil atualizado ✨');
   };
   els.profileCancel.onclick = closeProfile;
   els.profileModal.addEventListener('click', (e) => { if (e.target === els.profileModal) closeProfile(); });
