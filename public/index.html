@@ -62,6 +62,7 @@
         Sala <b id="roomCode"></b>
         <button id="copyBtn" class="btn pill primary">Copiar convite</button>
       </div>
+      <button id="tvBtn" class="btn pill tv-btn" type="button" title="Modo telão: tela cheia pra TV ou notebook na festa (T)">📺<span class="lbl"> Telão</span></button>
       <button id="installTop" class="btn pill install-top" hidden title="Instalar o TrueJam como app">📲<span class="lbl"> Instalar</span></button>
       <div class="users-wrap">
         <div class="users" id="users" role="button" tabindex="0" title="Ver quem está na jam" aria-haspopup="true"></div>
@@ -185,6 +186,28 @@
           <input id="chatInput" class="field" placeholder="Manda uma mensagem… (@ chama alguém)" maxlength="500" autocomplete="off">
           <button class="btn primary" type="submit">Enviar</button>
         </form>
+      </aside>
+
+      <!-- Modo telão: coluna lateral com QR, tocando agora e próximas -->
+      <aside id="tvSide" class="tv-side" hidden>
+        <button id="tvExit" class="lt-btn tv-exit" type="button" title="Sair do telão (Esc)">✕ Sair do telão</button>
+        <div class="tv-join">
+          <img id="tvQr" class="tv-qr" alt="QR code para entrar na jam">
+          <div>
+            <div class="tv-join-t">Entra na jam!</div>
+            <div class="tv-join-s">Aponta a câmera do celular<br>ou abre <b id="tvLink"></b></div>
+          </div>
+        </div>
+        <div class="tv-now">
+          <div class="tv-label">Tocando agora</div>
+          <div id="tvTitle" class="tv-title">—</div>
+          <div id="tvSub" class="tv-sub"></div>
+        </div>
+        <div class="tv-next">
+          <div class="tv-label">Próximas</div>
+          <div id="tvQueue" class="tv-queue"></div>
+        </div>
+        <div id="tvUsers" class="tv-users"></div>
       </aside>
     </div>
 

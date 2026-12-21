@@ -34,6 +34,8 @@
     profileCancel: $('#profileCancel'), profileSave: $('#profileSave'),
     profileNameRow: $('#profileNameRow'), profileNameInput: $('#profileNameInput'),
     replyBar: $('#replyBar'), replyText: $('#replyText'), replyCancel: $('#replyCancel'), mentionPop: $('#mentionPop'),
+    tvBtn: $('#tvBtn'), tvSide: $('#tvSide'), tvExit: $('#tvExit'), tvQr: $('#tvQr'), tvLink: $('#tvLink'),
+    tvTitle: $('#tvTitle'), tvSub: $('#tvSub'), tvQueue: $('#tvQueue'), tvUsers: $('#tvUsers'),
     nowBox: $('.now'), giftBtn: $('#giftBtn'), giftPop: $('#giftPop'),
     keysBtn: $('#keysBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
@@ -350,6 +352,7 @@
     renderNow();
     renderQueue();
     renderKick();
+    renderTv();
     if (!els.usersPop.hidden) renderUsersPop();
     renderHistory();
     renderSkip();
@@ -1351,7 +1354,48 @@
     els.users.title = users.map((u) => `${u.name}: ${stOf(u)[1]}`).join('\n');
     if (!els.usersPop.hidden) renderUsersPop();
     renderTimeout();
+    renderTv();
   }
+
+  // ---------------------------------------------------------------------------
+  // Modo telão: vídeo grande + QR pra galera entrar + próximas (pra TV/notebook na festa)
+  // ---------------------------------------------------------------------------
+  let tvOn = false;
+  let tvWentFullscreen = false;
+  function toggleTv(on = !tvOn) {
+    tvOn = on;
+    document.body.classList.toggle('tv', on);
+    els.tvSide.hidden = !on;
+    els.tvBtn.setAttribute('aria-pressed', String(on));
+    if (on) {
+      els.tvQr.src = `/api/qr?room=${encodeURIComponent(roomId)}`;
+      els.tvLink.textContent = `${location.host}/room/${roomId}`;
+      renderTv();
+      tvWentFullscreen = false;
+      document.documentElement.requestFullscreen?.().then(() => { tvWentFullscreen = true; }).catch(() => {});
+      scrollTo(0, 0);
+    } else if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  }
+  function renderTv() {
+    if (!tvOn) return;
+    const cur = state?.current;
+    els.tvTitle.textContent = cur ? cur.title : 'Nada tocando';
+    els.tvSub.textContent = cur ? `adicionada por ${addedBy(cur)}` : 'Adiciona uma música pelo celular 👆';
+    const q = (state?.queue || []).slice(0, 5);
+    els.tvQueue.innerHTML = q.length
+      ? q.map((it, i) => `<div class="tv-q"><span class="n">${i + 1}</span><img src="${esc(it.thumb)}" alt=""><div><div class="t">${esc(it.title)}</div><div class="s">por ${esc(addedBy(it))}</div></div></div>`).join('') +
+        ((state.queue.length > 5) ? `<div class="tv-more">+ ${state.queue.length - 5} na fila</div>` : '')
+      : '<div class="tv-more">A fila está vazia</div>';
+    els.tvUsers.innerHTML = users.slice(0, 12).map(avatar).join('') + `<span>${users.length} na jam</span>`;
+  }
+  els.tvBtn.onclick = () => toggleTv();
+  els.tvExit.onclick = () => toggleTv(false);
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && tvOn && tvWentFullscreen) toggleTv(false); // saiu da tela cheia (Esc) → sai do telão
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tvOn && !anyModalOpen()) toggleTv(false); });
 
   // ---------------------------------------------------------------------------
   // Timeout por votação

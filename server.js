@@ -3,6 +3,7 @@ const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
 const { Server } = require('socket.io');
+const QRCode = require('qrcode');
 
 // Lê variáveis do arquivo .env (ex.: YOUTUBE_API_KEY), se existir.
 try {
@@ -207,6 +208,16 @@ app.get('/', (req, res) => res.type('html').send(renderIndex(req)));
 app.get('/room/:id', (req, res) => res.type('html').send(renderIndex(req, String(req.params.id).toLowerCase())));
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/api/config', (_req, res) => res.json({ search: Boolean(YT_KEY) }));
+
+// QR code com o link da sala (modo telão). Gerado aqui mesmo: o link não vai pra nenhum site de fora.
+app.get('/api/qr', async (req, res) => {
+  const id = String(req.query.room || '').toLowerCase();
+  if (!/^[a-z0-9-]{3,32}$/.test(id)) return res.status(400).end();
+  const svg = await QRCode.toString(`${req.protocol}://${req.get('host')}/room/${id}`, {
+    type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0a0a08', light: '#f3f0e5' },
+  });
+  res.type('image/svg+xml').set('Cache-Control', 'public, max-age=86400').send(svg);
+});
 
 app.get('/api/search', async (req, res) => {
   if (!YT_KEY) return res.status(501).json({ error: 'Busca desativada (sem YOUTUBE_API_KEY)' });
