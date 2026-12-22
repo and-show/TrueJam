@@ -77,6 +77,8 @@
   let loadedUid = null;
   let reportedDuration = false;
   let wantPlaySince = 0;
+  let bgStopped = false; // o navegador/YouTube pausou aqui com a aba no fundo, mas a sala segue tocando
+  let bgTipPending = false;
   let seeking = false;
   let erroredUid = null; // música que deu erro só neste navegador (não fica tentando tocar)
 
@@ -396,6 +398,11 @@
           if (e.data === YT.PlayerState.PLAYING) {
             wantPlaySince = 0;
             els.unlockBtn.hidden = true;
+            if (bgStopped) { bgStopped = false; updateMediaSession(); }
+          } else if (e.data === YT.PlayerState.PAUSED && document.hidden && state?.playing && !bgStopped) {
+            bgStopped = true;
+            bgTipPending = true;
+            updateMediaSession(); // mostra ▶ na tela de bloqueio pra pessoa poder voltar o som
           }
           if (e.data === YT.PlayerState.ENDED && loadedUid && state?.current?.uid === loadedUid) {
             socket.emit('ended', { uid: loadedUid });
@@ -557,6 +564,26 @@
     }
   }
   setInterval(syncTick, 250);
+
+  // Volta a tocar só neste aparelho, já no ponto certo da sala (não mexe na sala de ninguém).
+  function resumeLocal() {
+    if (!playerReady || !state?.playing || !state.current || loadedUid !== state.current.uid) return;
+    wantPlaySince = 0;
+    resetCorrection();
+    player.seekTo(expectedPos(), true);
+    player.playVideo();
+  }
+
+  // Voltou pra aba: sincroniza na hora em vez de esperar a correção gradual.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    if (state?.playing && playerReady && player.getPlayerState?.() !== YT.PlayerState.PLAYING) resumeLocal();
+    if (bgTipPending && MOBILE && !localStorage.getItem('tj:bgTip')) {
+      localStorage.setItem('tj:bgTip', '1');
+      toast('A música parou quando você saiu da aba? No Brave: Configurações → Mídia → ligar "Áudio em segundo plano".', { label: 'Entendi', run() {} });
+    }
+    bgTipPending = false;
+  });
 
   els.unlockBtn.onclick = () => {
     els.unlockBtn.hidden = true;
@@ -1040,12 +1067,19 @@
         ],
       });
     }
-    ms.playbackState = state.playing ? 'playing' : 'paused';
+    ms.playbackState = state.playing && !bgStopped ? 'playing' : 'paused';
   }
   if (hasMediaSession) {
     const on = (action, fn) => { try { navigator.mediaSession.setActionHandler(action, fn); } catch {} };
-    on('play', () => state?.current && !state.playing && socket.emit('play'));
-    on('pause', () => state?.playing && socket.emit('pause'));
+    on('play', () => {
+      if (!state?.current) return;
+      if (!state.playing) socket.emit('play');
+      else resumeLocal(); // a sala já está tocando; só este aparelho tinha parado
+    });
+    on('pause', () => {
+      if (bgStopped) return; // aqui já está parado; não pausa a sala dos outros
+      if (state?.playing) socket.emit('pause');
+    });
     on('nexttrack', () => els.skipBtn.click());
     // A sala controla a posição: avançar/voltar pela tela de bloqueio ficaria fora de sincronia.
     on('seekbackward', null);

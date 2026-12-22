@@ -94,7 +94,7 @@ No plano grátis, depois de 15 minutos sem ninguém o servidor dorme, e o primei
 - As salas ficam na memória. Se o servidor reiniciar com gente conectada (ex.: nova versão), o primeiro que reconectar devolve a fila e a música para a sala. Salas vazias são apagadas depois de 30 minutos.
 - No Render grátis o disco é temporário, então `blocked.json` zera quando o servidor reinicia.
 - Limites contra abuso: 5 mensagens a cada 5s, 8 músicas a cada 10s, 50 pessoas por sala e 500 salas.
-- No celular, o navegador costuma pausar o vídeo quando a tela bloqueia ou o app vai para segundo plano (principalmente no iPhone). Para ouvir a jam, deixe o TrueJam aberto na tela.
+- No celular, o YouTube/navegador costuma pausar o vídeo quando a tela bloqueia ou você sai da aba. **No Brave dá pra continuar tocando**: Configurações → Mídia → ligar "Áudio em segundo plano" (o TrueJam mostra essa dica uma vez quando percebe que o som parou). Se mesmo assim parar, o ▶ da tela de bloqueio volta o som só no seu aparelho, já no ponto da sala, e o ⏸ de lá não pausa a sala de ninguém quando o seu som já estava parado. Ao voltar pra aba, sincroniza na hora.
 - Todo mundo na sala controla tudo (menos pular, que é por votação). Não existe "dono" da sala.
 
 ## Estrutura
