@@ -44,7 +44,8 @@
     similarBtn: $('#similarBtn'), keysBtn: $('#keysBtn'),
     roomSetBtn: $('#roomSetBtn'), roomModal: $('#roomModal'), roomTitle: $('#roomTitle'), roomOwner: $('#roomOwner'),
     pwStatus: $('#pwStatus'), pwForm: $('#pwForm'), pwSet: $('#pwSet'), pwSave: $('#pwSave'), pwClear: $('#pwClear'),
-    roomHint: $('#roomHint'), roomClose: $('#roomClose'),
+    roomHint: $('#roomHint'), roomClose: $('#roomClose'), pubToggle: $('#pubToggle'),
+    openRooms: $('#openRooms'), openList: $('#openList'),
     pwModal: $('#pwModal'), pwJoinForm: $('#pwJoinForm'), pwJoin: $('#pwJoin'), pwErr: $('#pwErr'), wakeBtn: $('#wakeBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
   };
@@ -219,6 +220,37 @@
     if (e.key === 'Enter') (pathMatch ? els.joinBtn : els.createBtn).click();
   });
   els.codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') els.codeBtn.click(); });
+
+  // 🌐 Salas abertas na tela inicial (atualiza a cada 15 s enquanto ela está aberta)
+  async function loadOpenRooms() {
+    if (joined || pathMatch) return;
+    try {
+      const r = await fetch('/api/rooms').then((x) => x.json());
+      if (!joined) renderOpenRooms(r.rooms || []);
+    } catch {}
+  }
+  function renderOpenRooms(list) {
+    els.openRooms.hidden = !list.length;
+    els.openList.innerHTML = list.map((r) => `
+      <button type="button" class="open-room" data-room="${esc(r.id)}" title="Entrar na sala ${esc(r.id)}">
+        ${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy">` : '<span class="or-ico">🎧</span>'}
+        <span class="or-meta">
+          <b>${esc(r.now || 'Escolhendo a próxima música…')}</b>
+          <small>${r.playing ? '<i class="eq-mini"></i>' : '⏸ '}sala ${esc(r.id)} · 👥 ${r.people}${r.locked ? ' · 🔒 com senha' : ''}</small>
+        </span>
+      </button>`).join('');
+  }
+  els.openList.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-room]');
+    if (!b) return;
+    const n = getName();
+    if (n) enterRoom(b.dataset.room, n);
+  });
+  loadOpenRooms();
+  const openTimer = setInterval(() => {
+    if (joined) return clearInterval(openTimer);
+    if (!document.hidden) loadOpenRooms();
+  }, 15000);
 
   // Atalho para voltar à última jam (útil principalmente abrindo pelo ícone do app)
   const lastRoom = localStorage.getItem('tj:lastRoom');
@@ -1508,6 +1540,8 @@
       cb.checked = Boolean(s.locks[cb.dataset.lock]);
       cb.disabled = !mine;
     });
+    els.pubToggle.checked = Boolean(s.public);
+    els.pubToggle.disabled = !mine;
     els.roomHint.textContent = mine
       ? 'Pra passar a coroa, abre a lista de pessoas e toca no 👑 ao lado do nome. Se você sair por mais de 10 minutos, a coroa passa pra quem está há mais tempo na sala.'
       : 'Só quem tem a coroa muda essas opções.';
@@ -1538,9 +1572,9 @@
     toast('🔓 Sala sem senha');
   };
   els.roomModal.addEventListener('change', async (e) => {
-    const cb = e.target.closest('[data-lock]');
+    const cb = e.target.closest('[data-lock], #pubToggle');
     if (!cb) return;
-    const r = await emit('roomSettings', { locks: { [cb.dataset.lock]: cb.checked } });
+    const r = await emit('roomSettings', cb === els.pubToggle ? { public: cb.checked } : { locks: { [cb.dataset.lock]: cb.checked } });
     if (!r || r.error) {
       cb.checked = !cb.checked;
       toast(r?.error || 'Não deu agora');

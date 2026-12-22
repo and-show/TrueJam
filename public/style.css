@@ -816,3 +816,20 @@ body.game-on .msg.add-msg { filter: blur(5px); user-select: none; }
 body.lock-player #playBtn, body.lock-player #seek { opacity: .45; }
 body.lock-skip #skipBtn, body.lock-skip [data-playnow] { opacity: .45; }
 body.lock-queue #queueOpts .chip, body.lock-queue [data-movenext] { opacity: .45; }
+
+/* 🌐 Salas abertas */
+.open-rooms { margin-top: 4px; }
+.open-list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
+.open-room {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+  background: var(--panel2); border: 1px solid var(--line); border-radius: 14px;
+  padding: 8px; color: var(--text); cursor: pointer; font: inherit;
+  transition: border-color .15s, transform .15s;
+}
+.open-room:hover { border-color: var(--orange); transform: translateY(-1px); }
+.open-room img, .open-room .or-ico { width: 64px; height: 36px; border-radius: 8px; object-fit: cover; flex: none; }
+.open-room .or-ico { display: grid; place-items: center; background: var(--panel); font-size: 18px; }
+.or-meta { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.or-meta b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.or-meta small { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 4px; }
+.eq-mini { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(185, 203, 99, .25); }

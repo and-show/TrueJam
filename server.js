@@ -209,6 +209,24 @@ app.get('/room/:id', (req, res) => res.type('html').send(renderIndex(req, String
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/api/config', (_req, res) => res.json({ search: Boolean(YT_KEY) }));
 
+// 🌐 Salas abertas: só as que quem tem a coroa marcou como públicas e que têm gente agora.
+// Não mostra nomes de ninguém: só o que está tocando e quantas pessoas tem.
+app.get('/api/rooms', (_req, res) => {
+  const list = [...rooms.values()]
+    .filter((r) => r.public && r.users.size > 0)
+    .map((r) => ({
+      id: r.id,
+      people: r.users.size,
+      locked: Boolean(r.password),
+      playing: Boolean(r.current && r.playing),
+      now: r.current ? (r.game ? '🎮 Rolando um Adivinha a Música' : r.current.title) : '',
+      thumb: r.current && !r.game ? r.current.thumb : '',
+    }))
+    .sort((a, b) => b.people - a.people || Number(b.playing) - Number(a.playing))
+    .slice(0, 30);
+  res.set('Cache-Control', 'no-store').json({ rooms: list });
+});
+
 app.get('/api/avatar/:file', (req, res) => {
   const img = avatarImgs.get(String(req.params.file).split('.')[0]);
   if (!img) return res.status(404).end();
@@ -1325,7 +1343,7 @@ io.on('connection', (socket) => {
   }));
 
   // 👑 Configurações da sala (só quem tem a coroa)
-  socket.on('roomSettings', act(({ password, locks }, cb) => {
+  socket.on('roomSettings', act(({ password, locks, public: pub }, cb) => {
     if (!isOwner()) return reply(cb, { error: 'Só quem tem a coroa 👑 muda as configurações da sala' });
     if (!settingsLimit()) return reply(cb, { error: 'Calma! Muitas mudanças seguidas.' });
     const msgs = [];
@@ -1345,6 +1363,12 @@ io.on('connection', (socket) => {
           ? `👑 ${user.name} travou: só quem tem a coroa pode ${LOCK_WHAT[k]}`
           : `👑 ${user.name} liberou: todo mundo pode ${LOCK_WHAT[k]}`);
       }
+    }
+    if (typeof pub === 'boolean' && pub !== room.public) {
+      room.public = pub;
+      msgs.push(pub
+        ? `🌐 ${user.name} abriu a sala: ela aparece em "Salas abertas" na tela inicial`
+        : `🙈 ${user.name} tirou a sala de "Salas abertas"`);
     }
     msgs.forEach((text) => pushChat(room, { type: 'system', text }));
     broadcastState(room);

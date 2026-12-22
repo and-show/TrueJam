@@ -44,6 +44,10 @@
           <input id="codeInput" class="field" placeholder="Código ou link da sala">
           <button id="codeBtn" class="btn">Entrar</button>
         </div>
+        <div id="openRooms" class="open-rooms" hidden>
+          <div class="or">🌐 salas abertas agora</div>
+          <div id="openList" class="open-list"></div>
+        </div>
       </div>
 
       <p id="landingError" class="error"></p>
@@ -291,6 +295,10 @@
         <label class="tog"><input type="checkbox" data-lock="player"><span>dar play, pausar e avançar a música</span></label>
         <label class="tog"><input type="checkbox" data-lock="skip"><span>pular música <small>(e pula na hora, sem votação)</small></span></label>
         <label class="tog"><input type="checkbox" data-lock="queue"><span>mexer na fila, no jogo e nos modos <small>(cada um ainda adiciona e tira as próprias músicas)</small></span></label>
+      </div>
+      <div class="room-sec">
+        <div class="room-lbl">🌐 Salas abertas</div>
+        <label class="tog"><input type="checkbox" id="pubToggle"><span>mostrar esta sala na tela inicial do TrueJam <small>(aparece só o que está tocando e quantas pessoas tem; se tiver senha, quem chegar ainda precisa dela)</small></span></label>
       </div>
       <p id="roomHint" class="room-note"></p>
       <button id="roomClose" class="btn primary w100">Fechar</button>
