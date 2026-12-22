@@ -721,6 +721,18 @@ function songKey(title, artist) {
   return t.replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+const plainTitle = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const NOT_A_SONG = /\b(traducao|legendad[oa]|karaoke|reac(t|ao|tion)|tutorial|aula)\b/;
+// Já tem essa música? Mesma chave, ou o título traz o nome de uma música já vista
+// ("Never Gonna Give You Up (Live) Tradução", "Foo Fighters With Rick Astley - Never Gonna Give You Up").
+function isRepeat(title, key, seen) {
+  if (!key || seen.has(key)) return true;
+  const t = ` ${plainTitle(title)} `;
+  if (NOT_A_SONG.test(t)) return true;
+  for (const k of seen) if (k.length >= 8 && t.includes(` ${k} `)) return true;
+  return false;
+}
+
 const shuffled = (a) => {
   const b = [...a];
   for (let i = b.length - 1; i > 0; i--) {
@@ -748,7 +760,7 @@ async function radioFill(room) {
       for (const id of shuffled(await radioCandidates(q))) {
         if (recent.has(id) || blocked.has(id) || !metaCache.has(id)) continue;
         const key = songKey(metaCache.get(id).title, q);
-        if (!key || seenSongs.has(key)) continue; // mesma música, outro upload
+        if (isRepeat(metaCache.get(id).title, key, seenSongs)) continue; // mesma música, outro upload
         seenSongs.add(key);
         pick.push(id);
         if (pick.length >= RADIO_BATCH) break;
@@ -769,6 +781,26 @@ async function radioFill(room) {
   } finally {
     room.radioBusy = false;
   }
+}
+
+// ✨ "Tocar parecidas": mesma busca do rádio, mas sob demanda, a partir de uma música escolhida.
+const SIMILAR_BATCH = 5;
+async function pickSimilar(room, seed) {
+  const q = radioQuery(seed);
+  const known = [room.current, ...room.history, ...room.queue].filter(Boolean);
+  const recent = new Set([...known.map((it) => it.videoId), seed.videoId]);
+  const seenSongs = new Set([...known.map((it) => songKey(it.title, q)), songKey(seed.title, q)]);
+  const max = Math.min(SIMILAR_BATCH, MAX_QUEUE - room.queue.length);
+  const pick = [];
+  for (const id of shuffled(await radioCandidates(q))) {
+    if (pick.length >= max) break;
+    if (recent.has(id) || blocked.has(id) || !metaCache.has(id)) continue;
+    const key = songKey(metaCache.get(id).title, q);
+    if (isRepeat(metaCache.get(id).title, key, seenSongs)) continue;
+    seenSongs.add(key);
+    pick.push(id);
+  }
+  return pick;
 }
 
 // Limite simples por conexão: no máximo "max" ações a cada "windowMs".
@@ -922,6 +954,7 @@ io.on('connection', (socket) => {
   const chatLimit = rateLimiter(5, 5000);
   const addLimit = rateLimiter(8, 10000);
   const reactLimit = rateLimiter(8, 3000);
+  const similarLimit = rateLimiter(3, 60 * 1000);
   const inRoom = (fn) => (data = {}, cb) => {
     if (!room || !user) {
       log('[aviso] comando de quem não está em sala', socket.id);
@@ -1016,6 +1049,42 @@ io.on('connection', (socket) => {
     if (!r.current) startNext(r);
     else broadcastState(r);
     reply(cb, { ok: true });
+  }));
+
+  socket.on('similar', act(async ({ videoId }, cb) => {
+    if (!YT_KEY) return reply(cb, { error: 'A busca do YouTube não está ligada neste servidor.' });
+    const id = String(videoId || '');
+    if (!/^[\w-]{11}$/.test(id)) return reply(cb, { error: 'Música inválida' });
+    const r = room;
+    const u = user;
+    if (r.queue.length >= MAX_QUEUE) return reply(cb, { error: 'A fila está cheia' });
+    if (!similarLimit()) return reply(cb, { error: 'Calma! Espera um minutinho pra pedir mais parecidas.' });
+    let seed = [r.current, ...r.history, ...r.queue].find((it) => it?.videoId === id);
+    if (!seed) {
+      const meta = await fetchMeta(id);
+      if (meta.error) return reply(cb, { error: meta.error });
+      seed = { videoId: id, title: meta.title, author: meta.author };
+    }
+    let pick;
+    try {
+      pick = await pickSimilar(r, seed);
+    } catch (e) {
+      log('[parecidas] erro:', e.message);
+      return reply(cb, { error: 'Não consegui buscar agora. Tenta de novo daqui a pouco.' });
+    }
+    if (!pick.length) return reply(cb, { error: 'Não achei mais músicas parecidas com essa 😕' });
+    if (rooms.get(r.id) !== r || !r.users.has(u.id)) return reply(cb, { error: 'Você saiu da sala.' });
+    enqueue(r, pick.map((vid) => makeItem(vid, metaCache.get(vid), u.name, u.avatar)), false);
+    log(`[sala ${r.id}] ${u.name} pediu parecidas com "${seed.title}": +${pick.length}`);
+    pushChat(r, {
+      type: 'system',
+      text: r.game
+        ? `${u.name} adicionou ${pick.length} músicas 🤫`
+        : `✨ ${u.name} adicionou ${pick.length} músicas parecidas com “${seed.title}”`,
+    });
+    if (!r.current) startNext(r);
+    else broadcastState(r);
+    reply(cb, { ok: true, count: pick.length });
   }));
 
   socket.on('play', act(() => {

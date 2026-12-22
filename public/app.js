@@ -41,7 +41,7 @@
     gameScores: $('#gameScores'), gameStop: $('#gameStop'), gameCover: $('#gameCover'), gameCoverLeft: $('#gameCoverLeft'),
     gameGuessBtn: $('#gameGuessBtn'),
     nowBox: $('.now'), giftBtn: $('#giftBtn'), giftPop: $('#giftPop'),
-    keysBtn: $('#keysBtn'), wakeBtn: $('#wakeBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
+    similarBtn: $('#similarBtn'), keysBtn: $('#keysBtn'), wakeBtn: $('#wakeBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
   };
 
@@ -281,6 +281,9 @@
     fetch('/api/config').then((r) => r.json()).then((c) => {
       searchEnabled = Boolean(c.search);
       els.radioBtn.hidden = !searchEnabled; // o rádio usa a mesma chave da busca
+      renderFavBtn();
+      renderHistory();
+      renderFavs();
       if (searchEnabled) {
         els.addInput.placeholder = isMobile()
           ? 'Buscar música ou colar link'
@@ -1111,7 +1114,26 @@
     renderHistory();
   }
 
+  // ✨ Tocar parecidas: o servidor busca músicas do mesmo artista/estilo e põe 5 no fim da fila.
+  let similarBusy = false;
+  async function askSimilar(videoId) {
+    if (similarBusy || !videoId) return;
+    similarBusy = true;
+    document.querySelectorAll('[data-similar], #similarBtn').forEach((b) => (b.disabled = true));
+    toast('✨ Procurando músicas parecidas…');
+    const r = await emit('similar', { videoId });
+    similarBusy = false;
+    document.querySelectorAll('[data-similar], #similarBtn').forEach((b) => (b.disabled = false));
+    if (!r || r.error) return toast(r?.error || 'Não deu pra buscar agora');
+    toast(`✨ ${r.count} ${r.count === 1 ? 'música parecida entrou' : 'músicas parecidas entraram'} na fila`);
+  }
+  const similarBtnHtml = (id) => (searchEnabled
+    ? `<button class="icon-btn sm similar" data-similar="${esc(id)}" title="Pôr na fila músicas parecidas com essa">✨</button>`
+    : '');
+  els.similarBtn.onclick = () => askSimilar(state?.current?.videoId);
+
   function renderFavBtn() {
+    els.similarBtn.hidden = !searchEnabled || !state?.current || mystery();
     const cur = mystery() ? null : state?.current;
     els.favBtn.hidden = !cur;
     if (!cur) return;
@@ -1164,6 +1186,7 @@
           <div class="actions">
             <button class="icon-btn sm" data-favadd="${esc(it.videoId)}" title="Adicionar à fila">${ICONS.add}</button>
             <button class="icon-btn sm" data-favnext="${esc(it.videoId)}" title="Tocar a seguir">${ICONS.next}</button>
+            ${similarBtnHtml(it.videoId)}
             <button class="icon-btn sm faved" data-unfav="${esc(it.videoId)}" title="Tirar das favoritas">${ICONS.heartFill}</button>
           </div>
         </div>`).join('')
@@ -1175,6 +1198,7 @@
     if (b.dataset.ytlist || b.dataset.copylist) return listAction(b);
     if (b.dataset.favadd) addVideo(b.dataset.favadd);
     if (b.dataset.favnext) addVideo(b.dataset.favnext, true);
+    if (b.dataset.similar) askSimilar(b.dataset.similar);
     if (b.dataset.unfav) toggleFav(favs.find((f) => f.videoId === b.dataset.unfav));
   });
 
@@ -1383,6 +1407,7 @@
           <div class="actions">
             <button class="icon-btn sm" data-readd="${esc(it.videoId)}" title="Adicionar de novo no fim da fila">${ICONS.add}</button>
             <button class="icon-btn sm" data-readdnext="${esc(it.videoId)}" title="Tocar a seguir">${ICONS.next}</button>
+            ${similarBtnHtml(it.videoId)}
             <button class="icon-btn sm${isFav(it.videoId) ? ' faved' : ''}" data-histfav="${esc(it.uid)}" title="${isFav(it.videoId) ? 'Tirar das favoritas' : 'Salvar nas favoritas'}">${isFav(it.videoId) ? ICONS.heartFill : ICONS.heart}</button>
           </div>
         </div>`).join('')
@@ -1395,6 +1420,7 @@
     if (b.dataset.ytlist || b.dataset.copylist) return listAction(b);
     if (b.dataset.readd) addVideo(b.dataset.readd);
     if (b.dataset.readdnext) addVideo(b.dataset.readdnext, true);
+    if (b.dataset.similar) askSimilar(b.dataset.similar);
     if (b.dataset.histfav) toggleFav((state?.history || []).find((h) => h.uid === b.dataset.histfav));
   });
 
