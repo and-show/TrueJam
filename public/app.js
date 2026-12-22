@@ -46,6 +46,8 @@
     pwStatus: $('#pwStatus'), pwForm: $('#pwForm'), pwSet: $('#pwSet'), pwSave: $('#pwSave'), pwClear: $('#pwClear'),
     roomHint: $('#roomHint'), roomClose: $('#roomClose'), pubToggle: $('#pubToggle'),
     openRooms: $('#openRooms'), openList: $('#openList'), pls: $('#pls'),
+    imgBar: $('#imgBar'), imgPrev: $('#imgPrev'), imgInfo: $('#imgInfo'), imgCancel: $('#imgCancel'),
+    imgBtn: $('#imgBtn'), imgInput: $('#imgInput'), imgModal: $('#imgModal'), imgBig: $('#imgBig'),
     recapModal: $('#recapModal'), recapBody: $('#recapBody'), recapClose: $('#recapClose'), recapShare: $('#recapShare'),
     meBtn: $('#meBtn'), meModal: $('#meModal'), meAvatar: $('#meAvatar'), meName: $('#meName'), meSince: $('#meSince'),
     meEdit: $('#meEdit'), meTiles: $('#meTiles'), meArtists: $('#meArtists'), meRooms: $('#meRooms'),
@@ -2290,7 +2292,8 @@
     const m = msgById.get(id);
     if (!m) return;
     replyTo = id;
-    els.replyText.textContent = `↩ Respondendo ${m.name}: ${m.text.length > 60 ? m.text.slice(0, 60) + '…' : m.text}`;
+    const t = m.text || '📷 Foto';
+    els.replyText.textContent = `↩ Respondendo ${m.name}: ${t.length > 60 ? t.slice(0, 60) + '…' : t}`;
     els.replyBar.hidden = false;
     if (isMobile()) setTab('chat');
     els.chatInput.focus();
@@ -2303,6 +2306,8 @@
     const r = e.target.closest('[data-mreact]');
     if (r && msg) { socket.emit('chatReact', { id: msg.dataset.id, emoji: r.dataset.mreact }); msg.classList.remove('open'); return; }
     if (e.target.closest('[data-reply]') && msg) { msg.classList.remove('open'); startReply(msg.dataset.id); return; }
+    const im = e.target.closest('[data-img]');
+    if (im) { els.imgBig.src = im.dataset.img; els.imgModal.hidden = false; return; }
     const j = e.target.closest('[data-jump]');
     if (j) {
       const t = els.messages.querySelector(`[data-id="${CSS.escape(j.dataset.jump)}"]`);
@@ -2382,15 +2387,22 @@
       div.innerHTML =
         (m.reply ? `<div class="quote" data-jump="${esc(m.reply.id)}" title="Ver a mensagem original">↩ <b>${esc(m.reply.name)}</b> ${esc(m.reply.text)}</div>` : '') +
         `<span class="who" style="color:${esc(m.color)}">${m.avatarImg ? `<span class="mini-av" style="background-image:url('${esc(m.avatarImg)}')"></span>` : m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>` +
-        `<span class="txt">${withMentions(m.text)}</span><span class="at">${time}</span>` +
+        `<span class="txt">${withMentions(m.text || '')}</span><span class="at">${time}</span>` +
+        (m.img ? `<button type="button" class="chat-img" data-img="${esc(m.img)}" title="Ver maior"><img src="${esc(m.img)}" alt="Foto de ${esc(m.name)}"></button>` : '') +
         '<div class="mreacts" hidden></div>' +
         `<div class="mtools"><button type="button" data-reply title="Responder">↩</button>${CHAT_REACTS.map((e) => `<button type="button" data-mreact="${e}" title="Reagir com ${e}">${e}</button>`).join('')}</div>`;
       renderMsgReacts(div, m.reacts);
+      const pic = div.querySelector('.chat-img img');
+      if (pic) {
+        pic.onload = () => { if (atBottom) els.messages.scrollTop = els.messages.scrollHeight; };
+        pic.onerror = () => { const x = document.createElement('small'); x.className = 'img-gone'; x.textContent = '📷 imagem expirou'; pic.parentElement.replaceWith(x); };
+      }
       // Alguém me chamou (@nome ou respondeu minha mensagem)
       if (forMe && Date.now() - m.ts < 5000) {
         const chatVisible = !document.hidden && (!isMobile() || activeTab === 'chat');
         if (!chatVisible) {
-          toast(`💬 ${m.name} te chamou: ${m.text.length > 60 ? m.text.slice(0, 60) + '…' : m.text}`);
+          const t = m.text || '📷 Foto';
+          toast(`💬 ${m.name} te chamou: ${t.length > 60 ? t.slice(0, 60) + '…' : t}`);
           navigator.vibrate?.(120);
         }
         if (document.hidden) { mentionUnread++; refreshTitle(); }
@@ -2405,9 +2417,87 @@
     }
   }
 
+  // 📷 Fotos e GIFs: escolher, colar (Ctrl+V) ou soltar em cima do chat. Só vai quando aperta Enviar.
+  const IMG_MAX = 2 * 1024 * 1024;
+  let pic = null; // Blob pronto pra mandar
+  let picBusy = false;
+  function setPic(blob) {
+    if (els.imgPrev.src) URL.revokeObjectURL(els.imgPrev.src);
+    pic = blob;
+    els.imgBar.hidden = !blob;
+    if (!blob) return els.imgPrev.removeAttribute('src');
+    els.imgPrev.src = URL.createObjectURL(blob);
+    els.imgInfo.textContent = `${blob.type === 'image/gif' ? 'GIF' : 'Foto'} pronta (${blob.size > 1e6 ? (blob.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(blob.size / 1024)) + ' KB'}). Aperta Enviar!`;
+    if (isMobile()) setTab('chat');
+    els.chatInput.focus();
+  }
+  // Foto vira no máximo 1280px (isso também tira a localização do arquivo). GIF vai inteiro, senão perde a animação.
+  async function shrinkForChat(file) {
+    if (file.type === 'image/gif') {
+      if (file.size > IMG_MAX) throw new Error('GIF muito grande: o máximo é 2 MB');
+      return file;
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Não consegui abrir essa imagem')); i.src = url; });
+      const k = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement('canvas');
+      cv.width = Math.max(1, Math.round(img.naturalWidth * k));
+      cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+      const g = cv.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, 0, 0, cv.width, cv.height);
+      for (const q of [0.82, 0.65, 0.45]) {
+        let b = await new Promise((r) => cv.toBlob(r, 'image/webp', q));
+        if (b?.type !== 'image/webp') b = await new Promise((r) => cv.toBlob(r, 'image/jpeg', q)); // Safari antigo
+        if (b && b.size <= 700 * 1024) return b;
+        if (b && q === 0.45 && b.size <= IMG_MAX) return b;
+      }
+      throw new Error('Essa imagem ficou grande demais');
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function takePic(file) {
+    if (!file) return;
+    if (iAmTimedOut()) return toast('Você está de timeout ⏳');
+    if (!file.type.startsWith('image/')) return toast('Escolhe uma imagem 🙂');
+    try { setPic(await shrinkForChat(file)); } catch (e) { toast(e.message || 'Não consegui abrir essa imagem'); }
+  }
+  els.imgBtn.onclick = () => els.imgInput.click();
+  els.imgInput.addEventListener('change', () => { const f = els.imgInput.files[0]; els.imgInput.value = ''; takePic(f); });
+  els.imgCancel.onclick = () => setPic(null);
+  els.chatInput.addEventListener('paste', (e) => {
+    const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
+    if (f) { e.preventDefault(); takePic(f); }
+  });
+  const chatBox = els.messages.closest('.chat');
+  chatBox.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+  chatBox.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); takePic(f); } });
+  const closeImg = () => { els.imgModal.hidden = true; els.imgBig.removeAttribute('src'); };
+  els.imgModal.onclick = closeImg;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.imgModal.hidden) closeImg(); });
+  async function sendPic(text) {
+    if (picBusy) return;
+    picBusy = true;
+    els.imgInfo.textContent = 'Mandando…';
+    try {
+      const t = await emit('imgTicket', { text, replyTo: replyTo || undefined });
+      if (!t || t.error) throw new Error(t?.error || 'Não deu agora');
+      const r = await fetch(`/api/img?t=${t.ticket}`, { method: 'POST', body: pic, headers: { 'Content-Type': pic.type } }).then((x) => x.json());
+      if (r.error) throw new Error(r.error);
+      setPic(null);
+      if (els.chatInput.value.trim() === text) els.chatInput.value = '';
+      cancelReply();
+    } catch (e) {
+      els.imgInfo.textContent = 'Não foi. Aperta Enviar pra tentar de novo';
+      toast(e instanceof TypeError ? 'Sem conexão pra mandar a imagem' : e.message);
+    } finally { picBusy = false; }
+  }
+
   els.chatForm.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = els.chatInput.value.trim();
+    els.mentionPop.hidden = true;
+    if (pic) return sendPic(text);
     if (!text) return;
     socket.emit('chat', { text, replyTo: replyTo || undefined });
     els.chatInput.value = '';

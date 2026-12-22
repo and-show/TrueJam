@@ -686,7 +686,11 @@ const broadcastUsers = (room) => io.to(room.id).emit('users', [...room.users.val
 function pushChat(room, msg) {
   const m = { id: uid(), ts: Date.now(), ...msg };
   room.chat.push(m);
-  if (room.chat.length > 100) room.reactBy.delete(room.chat.shift().id);
+  if (room.chat.length > 100) {
+    const old = room.chat.shift();
+    room.reactBy.delete(old.id);
+    if (old.img) dropChatImg(old.img.split('/').pop().split('.')[0]);
+  }
   io.to(room.id).emit('chat', m);
 }
 
@@ -1063,6 +1067,48 @@ function storeAvatar(dataUrl) {
   }
   return `/api/avatar/${id}.${t[1]}`;
 }
+
+// 📷 Fotos e GIFs do chat: só na memória, com teto total (as mais antigas saem primeiro).
+// Quem está na sala pede um "ticket" de uso único pelo socket e manda o arquivo por HTTP,
+// pra um upload grande não atrasar as mensagens de sincronia.
+const CHAT_IMG_MAX = 2 * 1024 * 1024;
+const CHAT_IMG_TOTAL = 60 * 1024 * 1024;
+const chatImgs = new Map(); // id -> { type, buf, room }
+let chatImgBytes = 0;
+const imgTickets = new Map(); // ticket -> { until, post }
+function dropChatImg(id) {
+  const x = chatImgs.get(id);
+  if (!x) return;
+  chatImgBytes -= x.buf.length;
+  chatImgs.delete(id);
+}
+function storeChatImg(buf, roomId) {
+  const isGif = buf.length > 6 && /^GIF8[79]a$/.test(buf.toString('latin1', 0, 6));
+  const t = isGif ? ['image/gif', 'gif'] : imageType(buf);
+  if (!t) return '';
+  const id = crypto.randomBytes(12).toString('hex'); // impossível de adivinhar: só quem está na sala recebe
+  chatImgs.set(id, { type: t[0], buf, room: roomId });
+  chatImgBytes += buf.length;
+  while (chatImgBytes > CHAT_IMG_TOTAL) dropChatImg(chatImgs.keys().next().value);
+  return `/api/img/${id}.${t[1]}`;
+}
+app.get('/api/img/:file', (req, res) => {
+  const img = chatImgs.get(String(req.params.file).split('.')[0]);
+  if (!img) return res.status(404).end();
+  res.set({ 'Content-Type': img.type, 'Cache-Control': 'private, max-age=86400, immutable', 'X-Content-Type-Options': 'nosniff' }).send(img.buf);
+});
+app.post('/api/img', (req, res, next) => {
+  const t = imgTickets.get(String(req.query.t || ''));
+  imgTickets.delete(String(req.query.t || ''));
+  if (!t || t.until < Date.now()) return res.status(403).json({ error: 'Não deu pra mandar. Tenta de novo.' });
+  req.post = t.post;
+  next();
+}, express.raw({ type: () => true, limit: CHAT_IMG_MAX }), (req, res) => {
+  const error = Buffer.isBuffer(req.body) && req.body.length ? req.post(req.body) : 'Imagem vazia';
+  res.status(error ? 400 : 200).json(error ? { error } : { ok: true });
+}, (err, _req, res, _next) => {
+  res.status(err.status || 400).json({ error: err.status === 413 ? 'Essa imagem é grande demais (máximo 2 MB).' : 'Não deu pra mandar essa imagem.' });
+});
 
 // Perfil: um emoji (só desenhos de emoji, nada de texto) e uma das cores da paleta.
 const EMOJI_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F|\u200D){1,8}$/u;
@@ -1678,11 +1724,39 @@ io.on('connection', (socket) => {
       if (res === 'close') return socket.emit('notice', `Quase! 🔥 "${t}" tá bem perto`);
     }
     // ↩ resposta: guarda um pedacinho da mensagem original pra mostrar em cima
-    const q = replyTo && room.chat.find((m) => m.id === replyTo && m.type === 'user');
     pushChat(room, {
       type: 'user', name: user.name, color: user.color, avatar: user.avatar, avatarImg: user.avatarImg, text: t,
-      ...(q && { reply: { id: q.id, name: q.name, text: q.text.slice(0, 90) } }),
+      ...quoteOf(replyTo),
     });
+  }));
+
+  const quoteOf = (id) => {
+    const q = id && room.chat.find((m) => m.id === id && m.type === 'user');
+    return q ? { reply: { id: q.id, name: q.name, text: (q.text || '📷 Foto').slice(0, 90) } } : {};
+  };
+  const imgLimit = rateLimiter(5, 60 * 1000);
+  socket.on('imgTicket', act(({ text, replyTo }, cb) => {
+    if (!imgLimit()) return reply(cb, { error: 'Calma! São até 5 imagens por minuto.' });
+    const r = room;
+    const u = user;
+    for (const [k, t] of imgTickets) if (t.until < Date.now()) imgTickets.delete(k);
+    const ticket = crypto.randomBytes(16).toString('hex');
+    imgTickets.set(ticket, {
+      until: Date.now() + 60 * 1000,
+      post(buf) { // devolve o erro, ou '' se deu certo
+        if (room !== r || !r.users.has(u.id)) return 'Você saiu da sala.';
+        if (isTimedOut(r, u)) return 'Você está de timeout ⏳';
+        const img = storeChatImg(buf, r.id);
+        if (!img) return 'Esse arquivo não é uma imagem que eu conheço (JPG, PNG, WebP ou GIF).';
+        person(r, u).msgs++;
+        pushChat(r, {
+          type: 'user', name: u.name, color: u.color, avatar: u.avatar, avatarImg: u.avatarImg,
+          text: r.game?.phase === 'play' ? '' : clean(text, 500), img, ...quoteOf(replyTo), // no jogo a legenda poderia ser a resposta
+        });
+        return '';
+      },
+    });
+    reply(cb, { ticket });
   }));
 
   // Reagir a uma mensagem do chat (clicar de novo tira a reação)
@@ -1749,7 +1823,12 @@ setInterval(() => {
   for (const [id, r] of rooms) {
     for (const [k, t] of r.timeouts) if (t < now) r.timeouts.delete(k);
     for (const [k, t] of r.kickCooldown) if (t < now) r.kickCooldown.delete(k);
-    if (r.emptySince && now - r.emptySince > 30 * 60 * 1000) { endKick(r); endGame(r); rooms.delete(id); }
+    if (r.emptySince && now - r.emptySince > 30 * 60 * 1000) {
+      endKick(r);
+      endGame(r);
+      rooms.delete(id);
+      for (const [k, x] of chatImgs) if (x.room === id) dropChatImg(k);
+    }
   }
 }, 60 * 1000);
 

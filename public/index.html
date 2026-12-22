@@ -205,7 +205,14 @@
           <span id="replyText" class="reply-text"></span>
           <button id="replyCancel" class="lt-btn" type="button" title="Cancelar resposta" aria-label="Cancelar resposta">✕</button>
         </div>
+        <div id="imgBar" class="reply-bar img-bar" hidden>
+          <img id="imgPrev" alt="Imagem escolhida">
+          <span id="imgInfo" class="reply-text"></span>
+          <button id="imgCancel" class="lt-btn" type="button" title="Tirar a imagem" aria-label="Tirar a imagem">✕</button>
+        </div>
         <form id="chatForm" class="chat-form">
+          <button id="imgBtn" class="icon-btn ghost img-btn" type="button" title="Mandar foto ou GIF (dá pra colar também)" aria-label="Mandar foto ou GIF">📷</button>
+          <input id="imgInput" type="file" accept="image/*" hidden>
           <div id="mentionPop" class="mention-pop" hidden></div>
           <input id="chatInput" class="field" placeholder="Manda uma mensagem… (@ chama alguém)" maxlength="500" autocomplete="off">
           <button class="btn primary" type="submit">Enviar</button>
@@ -279,6 +286,9 @@
       <button id="keysClose" class="btn primary w100">Fechou</button>
     </div>
   </div>
+
+  <!-- 📷 Foto do chat em tamanho grande -->
+  <div id="imgModal" class="modal img-modal" hidden><img id="imgBig" alt="Foto do chat"></div>
 
   <!-- 📊 Retrospectiva da jam -->
   <div id="recapModal" class="modal" hidden>
