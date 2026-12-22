@@ -861,3 +861,11 @@ body.lock-queue #queueOpts .chip, body.lock-queue [data-movenext] { opacity: .45
 @media (max-width: 400px) { .controls { gap: 8px; } .controls .icon-btn.big { width: 46px; height: 46px; } .controls .wake-btn { width: 32px; } }
 @media (min-width: 901px) and (max-width: 1100px) { .controls { gap: 8px; } .controls .vol { width: 60px; } .controls .keys-btn { display: none; } }
 @media (max-width: 400px) { .seg-btn { font-size: 13px; padding: 6px 7px; } }
+@media (max-width: 400px) { .controls .time { min-width: 28px; } }
+
+/* 📊 Retrospectiva */
+.recap-loved { display: flex; gap: 12px; align-items: center; }
+.recap-loved img { width: 96px; height: 54px; object-fit: cover; border-radius: 8px; flex: none; }
+.recap-loved div { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.recap-loved b { font-size: 14px; overflow-wrap: anywhere; }
+.recap-loved small { color: var(--muted); }

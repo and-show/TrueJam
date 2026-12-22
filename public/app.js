@@ -46,6 +46,7 @@
     pwStatus: $('#pwStatus'), pwForm: $('#pwForm'), pwSet: $('#pwSet'), pwSave: $('#pwSave'), pwClear: $('#pwClear'),
     roomHint: $('#roomHint'), roomClose: $('#roomClose'), pubToggle: $('#pubToggle'),
     openRooms: $('#openRooms'), openList: $('#openList'), pls: $('#pls'),
+    recapModal: $('#recapModal'), recapBody: $('#recapBody'), recapClose: $('#recapClose'), recapShare: $('#recapShare'),
     meBtn: $('#meBtn'), meModal: $('#meModal'), meAvatar: $('#meAvatar'), meName: $('#meName'), meSince: $('#meSince'),
     meEdit: $('#meEdit'), meTiles: $('#meTiles'), meArtists: $('#meArtists'), meRooms: $('#meRooms'),
     meReset: $('#meReset'), meClose: $('#meClose'),
@@ -1240,6 +1241,7 @@
 
   // Abrir uma lista no YouTube como playlist (até 50) ou copiar como texto pra mandar pros amigos.
   const listTools = (kind) => `<div class="list-tools">
+      ${kind === 'history' ? '<button type="button" class="chip" data-recap title="Resumo da jam: quem mais adicionou, a mais curtida, artistas…">📊 Retrospectiva</button>' : ''}
       <button type="button" class="chip" data-ytlist="${kind}" title="Abre todas no YouTube numa playlist (até 50). De lá dá pra salvar na sua conta.">▶ Abrir no YouTube</button>
       <button type="button" class="chip" data-copylist="${kind}" title="Copia os nomes e links pra colar no WhatsApp/Discord">📋 Copiar lista</button>
     </div>`;
@@ -1406,8 +1408,101 @@
   }, 5000);
   const longTime = (sec) => {
     const min = Math.floor(sec / 60);
+    if (min < 1) return Math.floor(sec) + 's';
     return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
   };
+  // ---------------------------------------------------------------------------
+  // 📊 Retrospectiva da jam (os números vêm do servidor; a imagem é desenhada aqui)
+  // ---------------------------------------------------------------------------
+  let recapData = null;
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+  async function openRecap() {
+    const r = await emit('recap', {});
+    if (!r || r.error) return toast(r?.error || 'Não deu agora');
+    r.people = r.people.filter((p) => p.added > 0);
+    recapData = r;
+    const max = Math.max(1, ...r.people.map((p) => p.added));
+    els.recapBody.innerHTML = !r.songs && !r.people.length
+      ? '<div class="placeholder">Ainda não tem o que contar. Deixa tocar umas músicas e volta aqui!</div>'
+      : `<div class="me-tiles">${[
+          [longTime(r.sec), 'de música'], [r.songs, r.songs === 1 ? 'música tocada' : 'músicas tocadas'],
+          [r.reacts, `${r.reacts === 1 ? 'reação' : 'reações'} ${r.emojis.map((e) => e[0]).join('')}`],
+        ].map(([n, l]) => `<div class="tile"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join('')}</div>` +
+        (r.loved ? `<div class="room-sec"><div class="room-lbl">❤️ A mais curtida</div><div class="recap-loved"><img src="${esc(r.loved.thumb)}" alt=""><div><b>${esc(r.loved.title)}</b><small>${plural(r.loved.reacts, 'reação', 'reações')} · por ${esc(r.loved.by)}</small></div></div></div>` : '') +
+        (r.people.length ? `<div class="room-sec"><div class="room-lbl">🎶 Quem mais adicionou</div>${r.people.map((p) =>
+          `<div class="bar-row"><span class="bar-n">${esc(p.name)}</span><span class="bar"><i style="width:${Math.round((p.added / max) * 100)}%"></i></span><span class="bar-v">${p.added}</span></div>`).join('')}</div>` : '') +
+        (r.artists.length ? `<div class="room-sec"><div class="room-lbl">🎤 Artistas da noite</div>${r.artists.map((a) =>
+          `<div class="bar-row"><span class="bar-n">${esc(a.name)}</span><span class="bar"><i style="width:${Math.max(4, Math.round((a.sec / r.artists[0].sec) * 100))}%"></i></span><span class="bar-v">${longTime(a.sec)}</span></div>`).join('')}</div>` : '') +
+        '<p class="room-note">Música que tocou menos de 20 segundos não conta. Os números zeram quando a sala fica vazia por 30 min ou o servidor reinicia.</p>';
+    els.recapShare.hidden = !r.songs && !r.people.length;
+    els.recapModal.hidden = false;
+  }
+  const closeRecap = () => { els.recapModal.hidden = true; };
+  els.recapClose.onclick = closeRecap;
+  els.recapModal.addEventListener('click', (e) => { if (e.target === els.recapModal) closeRecap(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.recapModal.hidden) closeRecap(); });
+
+  // Imagem 1080x1350 (formato de post). Sem a capa do YouTube: o navegador não deixa exportar imagem de outro site.
+  function drawRecap(r) {
+    const css = getComputedStyle(document.documentElement);
+    const v = (n) => css.getPropertyValue(n).trim();
+    const W = 1080, H = 1350, X = 80;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const g = cv.getContext('2d');
+    const font = (px, w = 400) => { g.font = `${w} ${px}px system-ui, "Segoe UI", Roboto, sans-serif`; };
+    const fit = (t, max) => { let x = String(t); if (g.measureText(x).width <= max) return x; const a = [...x]; while (a.length && g.measureText(a.join('') + '…').width > max) a.pop(); return a.join('').trimEnd() + '…'; };
+    const text = (t, x, y, color, max = W - X - x) => { g.fillStyle = color; g.fillText(fit(t, max), x, y); };
+    g.fillStyle = v('--bg'); g.fillRect(0, 0, W, H);
+    for (const [cx, cy, rad, col] of [[0, 0, 900, v('--olive')], [W, 80, 700, v('--orange')]]) {
+      const gr = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      gr.addColorStop(0, col); gr.addColorStop(1, 'transparent');
+      g.globalAlpha = 0.22; g.fillStyle = gr; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
+    }
+    font(64, 900); text('True', X, 140, v('--text'));
+    text('Jam', X + g.measureText('True').width, 140, v('--orange'));
+    font(30); text(`Jam ${roomId} · ${new Date(r.since).toLocaleDateString('pt-BR')}`, X, 190, v('--muted'));
+    font(150, 800); text(longTime(r.sec), X, 370, v('--text'));
+    font(36); text(`de música · ${plural(r.songs, 'música', 'músicas')} · ${plural(r.reacts, 'reação', 'reações')} ${r.emojis.map((e) => e[0]).join(' ')}`, X, 425, v('--muted'));
+    let y = 520;
+    const head = (t) => { font(28, 700); text(t, X, y, v('--olive-hi')); y += 56; };
+    const bars = (rows) => {
+      const top = Math.max(1, ...rows.map((x) => x[1]));
+      for (const [n, val, label] of rows) {
+        font(36, 600); text(n, X, y, v('--text'), 440);
+        g.fillStyle = v('--panel2'); g.beginPath(); g.roundRect(540, y - 24, 320, 20, 10); g.fill();
+        g.fillStyle = v('--olive'); g.beginPath(); g.roundRect(540, y - 24, Math.max(20, 320 * (val / top)), 20, 10); if (val) g.fill();
+        font(32); text(label, 885, y, v('--muted'), 130);
+        y += 58;
+      }
+      y += 34;
+    };
+    if (r.loved) {
+      head('A mais curtida');
+      font(42, 700); text(r.loved.title, X, y, v('--text')); y += 48;
+      font(30); text(`${plural(r.loved.reacts, 'reação', 'reações')} · por ${r.loved.by}`, X, y, v('--muted')); y += 84;
+    }
+    if (r.people.length) { head('Quem mais adicionou'); bars(r.people.slice(0, 4).map((p) => [p.name, p.added, String(p.added)])); }
+    if (r.artists.length) { head('Artistas da noite'); bars(r.artists.map((a) => [a.name, a.sec, longTime(a.sec)])); }
+    font(30); text(`Ouvido junto em ${location.host}`, X, H - 70, v('--muted'));
+    return cv;
+  }
+  els.recapShare.onclick = async () => {
+    if (!recapData) return;
+    const blob = await new Promise((r) => drawRecap(recapData).toBlob(r, 'image/png'));
+    if (!blob) return toast('Não consegui fazer a imagem');
+    const file = new File([blob], `truejam-${roomId}.png`, { type: 'image/png' });
+    if (MOBILE && navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Retrospectiva da jam' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast('📸 Imagem salva. Manda pra galera!');
+  };
+
   function openMe() {
     const nm = me ? me.name : els.nameInput.value.trim();
     paintAvatar(els.meAvatar, me ? me.avatar : profile.avatar, me?.color || profile.color, nm, profile.img);
@@ -1696,6 +1791,7 @@
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.ytlist || b.dataset.copylist) return listAction(b);
+    if (b.hasAttribute('data-recap')) return openRecap();
     if (b.dataset.readd) addVideo(b.dataset.readd);
     if (b.dataset.readdnext) addVideo(b.dataset.readdnext, true);
     if (b.dataset.similar) askSimilar(b.dataset.similar);

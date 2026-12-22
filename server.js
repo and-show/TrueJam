@@ -408,6 +408,7 @@ function createRoom(id) {
     password: null, // { salt, hash }
     locks: { player: false, skip: false, queue: false },
     public: false,
+    stats: { since: Date.now(), songs: new Map(), people: new Map(), emojis: new Map(), songSec: 0, songReacts: 0, at: Date.now() },
   };
   rooms.set(id, room);
   return room;
@@ -424,6 +425,7 @@ function currentPos(room) {
 const START_DELAY = { firstSong: 2500, newSong: 1500, resume: 400, seek: 700 };
 
 function setPlayback(room, playing, position, delayMs = 0) {
+  countTime(room);
   room.playing = playing;
   room.position = Math.max(0, position);
   room.updatedAt = Date.now() + (playing ? delayMs : 0);
@@ -688,7 +690,64 @@ function pushChat(room, msg) {
   io.to(room.id).emit('chat', m);
 }
 
+// ---------------------------------------------------------------------------
+// 📊 Retrospectiva: soma o tempo que cada música tocou de verdade (pausas e pulos descontados)
+// ---------------------------------------------------------------------------
+const RECAP_MIN_SEC = 20; // menos que isso conta como pulada
+function countTime(room) {
+  const st = room.stats;
+  const now = Date.now();
+  if (room.playing && room.current) st.songSec += Math.max(0, now - Math.max(room.updatedAt, st.at)) / 1000;
+  st.at = now;
+}
+function closeSong(room) {
+  const st = room.stats;
+  countTime(room);
+  const it = room.current;
+  if (it && st.songSec >= RECAP_MIN_SEC && (st.songs.has(it.videoId) || st.songs.size < 1000)) {
+    const e = st.songs.get(it.videoId) || { title: it.title, author: it.author, thumb: it.thumb, by: it.addedBy, plays: 0, sec: 0, reacts: 0 };
+    e.plays++;
+    e.sec += st.songSec;
+    e.reacts += st.songReacts;
+    st.songs.set(it.videoId, e);
+  }
+  st.songSec = 0;
+  st.songReacts = 0;
+}
+function person(room, u) {
+  const ps = room.stats.people;
+  let p = ps.get(u.key);
+  if (!p) {
+    p = { added: 0, reacts: 0, msgs: 0 };
+    if (ps.size < 200) ps.set(u.key, p);
+  }
+  return Object.assign(p, { name: u.name, color: u.color, avatar: u.avatar, avatarImg: u.avatarImg });
+}
+function recap(room) {
+  countTime(room);
+  const st = room.stats;
+  const songs = [...st.songs.values()];
+  const artists = new Map();
+  for (const e of songs) {
+    const a = radioQuery(e);
+    if (a) artists.set(a, (artists.get(a) || 0) + e.sec);
+  }
+  const loved = songs.filter((e) => e.reacts > 0).sort((a, b) => b.reacts - a.reacts)[0];
+  return {
+    since: st.since,
+    sec: Math.round(songs.reduce((a, e) => a + e.sec, 0)),
+    songs: songs.reduce((a, e) => a + e.plays, 0),
+    reacts: [...st.emojis.values()].reduce((a, n) => a + n, 0),
+    emojis: [...st.emojis].sort((a, b) => b[1] - a[1]).slice(0, 3),
+    artists: [...artists].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, sec]) => ({ name, sec: Math.round(sec) })),
+    loved: loved ? { title: loved.title, thumb: loved.thumb, by: loved.by, reacts: loved.reacts } : null,
+    people: [...st.people.values()].filter((p) => p.added || p.reacts || p.msgs)
+      .sort((a, b) => b.added - a.added || b.reacts - a.reacts || b.msgs - a.msgs).slice(0, 5),
+  };
+}
+
 function startNext(room) {
+  closeSong(room);
   const wasIdle = !room.current;
   if (room.current) {
     const { errorReports, ...played } = room.current;
@@ -958,6 +1017,7 @@ async function importPlaylist(room, user, listId, next) {
       .map((id) => makeItem(id, details.get(id), user.name, user.avatar));
     if (!items.length) return { error: 'Nenhuma música dessa playlist pode tocar fora do YouTube 😕' };
     enqueue(room, items, next);
+    person(room, user).added += items.length;
     const skipped = ids.length - items.length; // repetidas não contam como puladas
     log(`[sala ${room.id}] ${user.name} importou playlist "${pl.title}" (${items.length} ok, ${skipped} puladas)`);
     pushChat(room, {
@@ -1144,6 +1204,7 @@ io.on('connection', (socket) => {
     const to = clean(dedicate, 24);
     if (to && to !== u.name && [...r.users.values()].some((x) => x.name === to)) item.dedicatedTo = to;
     enqueue(r, [item], Boolean(next));
+    person(r, u).added++;
     pushChat(r, {
       type: 'system',
       text: r.game // no jogo, o nome da música é segredo
@@ -1155,6 +1216,9 @@ io.on('connection', (socket) => {
     else broadcastState(r);
     reply(cb, { ok: true });
   }));
+
+  const recapLimit = rateLimiter(10, 10 * 1000);
+  socket.on('recap', inRoom((_data, cb) => reply(cb, recapLimit() ? recap(room) : { error: 'Calma, espera uns segundos' })));
 
   // 💾 Playlist salva no aparelho de alguém: entra inteira no fim da fila.
   socket.on('addMany', act(async ({ name, items }, cb) => {
@@ -1185,6 +1249,7 @@ io.on('connection', (socket) => {
     if (rooms.get(r.id) !== r || !r.users.has(u.id)) return reply(cb, { error: 'Você saiu da sala.' });
     if (!list.length) return reply(cb, { error: 'Nenhuma música dessa playlist pode tocar aqui 😕' });
     enqueue(r, list, false);
+    person(r, u).added += list.length;
     const plName = clean(name, 40);
     pushChat(r, { type: 'system', text: `💾 ${u.name} carregou a playlist ${plName ? `“${plName}” ` : ''}(${list.length} ${list.length === 1 ? 'música' : 'músicas'})` });
     if (!r.current) startNext(r);
@@ -1216,6 +1281,7 @@ io.on('connection', (socket) => {
     if (!pick.length) return reply(cb, { error: 'Não achei mais músicas parecidas com essa 😕' });
     if (rooms.get(r.id) !== r || !r.users.has(u.id)) return reply(cb, { error: 'Você saiu da sala.' });
     enqueue(r, pick.map((vid) => makeItem(vid, metaCache.get(vid), u.name, u.avatar)), false);
+    person(r, u).added += pick.length;
     log(`[sala ${r.id}] ${u.name} pediu parecidas com "${seed.title}": +${pick.length}`);
     pushChat(r, {
       type: 'system',
@@ -1434,6 +1500,9 @@ io.on('connection', (socket) => {
 
   socket.on('react', act(({ emoji }) => {
     if (!REACTIONS.includes(emoji) || !reactLimit()) return;
+    person(room, user).reacts++;
+    room.stats.emojis.set(emoji, (room.stats.emojis.get(emoji) || 0) + 1);
+    if (room.current) room.stats.songReacts++;
     io.to(room.id).emit('react', { emoji, name: user.name, color: user.color, avatar: user.avatar, avatarImg: user.avatarImg });
   }));
 
@@ -1473,6 +1542,7 @@ io.on('connection', (socket) => {
     user.color = cleanColor(color) || user.color;
     // as músicas que a pessoa já pôs na fila passam a mostrar o avatar novo
     for (const it of [room.current, ...room.queue]) if (it && it.addedBy === user.name) it.addedAvatar = user.avatar;
+    if (room.stats.people.has(user.key)) person(room, user);
     broadcastUsers(room);
     broadcastState(room);
     reply(cb, { ok: true, me: publicUser(room, user) });
@@ -1600,6 +1670,7 @@ io.on('connection', (socket) => {
   socket.on('chat', act(({ text, replyTo }) => {
     const t = clean(text, 500);
     if (!t || !chatLimit()) return;
+    person(room, user).msgs++;
     // 🎮 palpite: acerto não aparece pra ninguém (só o aviso), "quase" só pra quem chutou
     if (room.game?.phase === 'play' && !replyTo) {
       const res = checkGuess(t, room.game.answers);
