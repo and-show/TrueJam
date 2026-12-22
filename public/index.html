@@ -30,6 +30,8 @@
         <input id="nameInput" class="field" maxlength="24" placeholder="Como te chamam?" autocomplete="nickname">
       </div>
 
+      <button id="meBtn" class="me-link" type="button">👤 Meu perfil: tempo ouvindo, artistas e salas recentes</button>
+
       <button id="lastRoomBtn" class="btn w100 last-room" hidden>↩ Voltar para a jam <b id="lastRoomCode"></b></button>
 
       <div id="joinExisting" hidden>
@@ -178,6 +180,7 @@
               <button class="seg-btn active" data-view="queue" role="tab">Próximas <span id="queueCount" class="count"></span></button>
               <button class="seg-btn" data-view="history" role="tab">Tocadas</button>
               <button class="seg-btn" data-view="favs" role="tab">Favoritas</button>
+              <button class="seg-btn" data-view="pls" role="tab">Playlists</button>
             </div>
           </div>
           <div id="queueOpts" class="queue-opts">
@@ -191,6 +194,7 @@
           <div id="queue"></div>
           <div id="history" hidden></div>
           <div id="favs" hidden></div>
+          <div id="pls" hidden></div>
         </section>
       </main>
 
@@ -273,6 +277,25 @@
         <dt><kbd>?</kbd></dt><dd>mostrar esta lista</dd>
       </dl>
       <button id="keysClose" class="btn primary w100">Fechou</button>
+    </div>
+  </div>
+
+  <!-- 👤 Painel de perfil -->
+  <div id="meModal" class="modal" hidden>
+    <div class="sheet me-sheet" role="dialog" aria-labelledby="meName">
+      <div class="profile-head">
+        <div id="meAvatar" class="avatar xl"></div>
+        <div class="me-id">
+          <h2 id="meName"></h2>
+          <p id="meSince" class="room-note"></p>
+        </div>
+        <button id="meEdit" class="btn" type="button">✏️ Editar</button>
+      </div>
+      <div id="meTiles" class="me-tiles"></div>
+      <div id="meArtists" class="room-sec"></div>
+      <div id="meRooms" class="room-sec"></div>
+      <p class="room-note me-foot">Tudo isso fica salvo só neste aparelho. <button id="meReset" class="link-btn" type="button">Zerar números</button></p>
+      <button id="meClose" class="btn primary w100" type="button">Fechar</button>
     </div>
   </div>
 

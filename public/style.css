@@ -833,3 +833,31 @@ body.lock-queue #queueOpts .chip, body.lock-queue [data-movenext] { opacity: .45
 .or-meta b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .or-meta small { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 4px; }
 .eq-mini { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(185, 203, 99, .25); }
+
+/* 💾 Playlists e 👤 perfil */
+.seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.seg::-webkit-scrollbar { display: none; }
+.pl-form { margin: 0 2px 10px; }
+.chip[aria-pressed="true"][data-plsave] { color: var(--text); border-color: var(--olive); background: var(--olive-soft); }
+.me-link { display: block; width: 100%; margin: 0 0 14px; padding: 2px 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.me-link:hover { color: var(--text); }
+.me-sheet { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.me-id { flex: 1; min-width: 0; }
+.me-id h2 { margin: 0 0 2px; overflow-wrap: anywhere; }
+.me-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; }
+.tile { background: var(--panel2); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; min-width: 0; }
+.tile b { font-size: 20px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.tile span { color: var(--muted); font-size: 12px; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
+.bar-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { height: 8px; border-radius: 4px; background: var(--panel2); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 4px; background: var(--olive); }
+.bar-v { color: var(--muted); font-variant-numeric: tabular-nums; }
+.me-rooms { display: flex; flex-wrap: wrap; gap: 6px; }
+.me-foot { margin: 4px 0 14px; }
+.link-btn { border: 0; background: none; padding: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
+/* controles em tela estreita: a barra encolhe antes de qualquer botão sair do cartão */
+.controls .seek { min-width: 0; }
+@media (max-width: 400px) { .controls { gap: 8px; } .controls .icon-btn.big { width: 46px; height: 46px; } .controls .wake-btn { width: 32px; } }
+@media (min-width: 901px) and (max-width: 1100px) { .controls { gap: 8px; } .controls .vol { width: 60px; } .controls .keys-btn { display: none; } }
+@media (max-width: 400px) { .seg-btn { font-size: 13px; padding: 6px 7px; } }

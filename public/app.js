@@ -45,7 +45,10 @@
     roomSetBtn: $('#roomSetBtn'), roomModal: $('#roomModal'), roomTitle: $('#roomTitle'), roomOwner: $('#roomOwner'),
     pwStatus: $('#pwStatus'), pwForm: $('#pwForm'), pwSet: $('#pwSet'), pwSave: $('#pwSave'), pwClear: $('#pwClear'),
     roomHint: $('#roomHint'), roomClose: $('#roomClose'), pubToggle: $('#pubToggle'),
-    openRooms: $('#openRooms'), openList: $('#openList'),
+    openRooms: $('#openRooms'), openList: $('#openList'), pls: $('#pls'),
+    meBtn: $('#meBtn'), meModal: $('#meModal'), meAvatar: $('#meAvatar'), meName: $('#meName'), meSince: $('#meSince'),
+    meEdit: $('#meEdit'), meTiles: $('#meTiles'), meArtists: $('#meArtists'), meRooms: $('#meRooms'),
+    meReset: $('#meReset'), meClose: $('#meClose'),
     pwModal: $('#pwModal'), pwJoinForm: $('#pwJoinForm'), pwJoin: $('#pwJoin'), pwErr: $('#pwErr'), wakeBtn: $('#wakeBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
   };
@@ -352,6 +355,7 @@
     if (res.token) localStorage.setItem(tokKey(), res.token);
     joinPw = '';
     els.pwModal.hidden = true;
+    noteJam();
     me = res.me;
     sentStatus = null; // o servidor começa como "sync": manda o status real de novo
     els.messages.innerHTML = '';
@@ -822,6 +826,7 @@
     els.addBtn.disabled = false;
     if (!res || res.error) return showAddError(res?.error || 'Não deu para adicionar');
     els.addInput.value = '';
+    bumpStat('added', res.added || 1);
     if (gift && !res.added) { toast(`🎁 Dedicada para ${gift}!`); setGift(''); return; }
     if (res.added) toast(`Playlist “${res.playlist}”: ${res.added} músicas na fila${res.skipped ? ` (${res.skipped} não podem tocar aqui)` : ''}`);
     else toast(next ? 'Vai tocar a seguir!' : hadCurrent ? 'Adicionada à fila!' : 'Tocando agora!');
@@ -903,7 +908,9 @@
   els.reactions.innerHTML = REACTIONS.map((e) => `<button class="react-btn" type="button" data-emoji="${e}" title="Reagir ${e}">${e}</button>`).join('');
   els.reactions.addEventListener('click', (e) => {
     const b = e.target.closest('[data-emoji]');
-    if (b) socket.emit('react', { emoji: b.dataset.emoji });
+    if (!b) return;
+    socket.emit('react', { emoji: b.dataset.emoji });
+    bumpStat('reacts');
   });
 
   function showReaction({ emoji, name, color, avatar, avatarImg }) {
@@ -1207,6 +1214,7 @@
     similarBusy = false;
     document.querySelectorAll('[data-similar], #similarBtn').forEach((b) => (b.disabled = false));
     if (!r || r.error) return toast(r?.error || 'Não deu pra buscar agora');
+    bumpStat('added', r.count);
     toast(`✨ ${r.count} ${r.count === 1 ? 'música parecida entrou' : 'músicas parecidas entraram'} na fila`);
   }
   const similarBtnHtml = (id) => (searchEnabled
@@ -1255,6 +1263,193 @@
       prompt('Copie a lista:', text);
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // 💾 Playlists salvas (neste aparelho): guarda a fila, as tocadas ou as favoritas com um nome
+  // ---------------------------------------------------------------------------
+  const PL_MAX = 40;
+  const PL_SONGS = 200;
+  let pls = [];
+  try { pls = JSON.parse(localStorage.getItem('tj:pls') || '[]').filter((p) => p?.id && Array.isArray(p.items)); } catch {}
+  let plSource = ''; // de onde vem a playlist que está sendo salva agora ('' = formulário fechado)
+  const PL_SOURCES = {
+    queue: { label: 'a fila', get: () => [state?.current, ...(state?.queue || [])] },
+    history: { label: 'as tocadas', get: () => [...(state?.history || [])].reverse() },
+    favs: { label: 'as favoritas', get: () => favs },
+  };
+  function plItems(kind) {
+    const seen = new Set();
+    return PL_SOURCES[kind].get()
+      .filter((it) => it?.videoId && !it.mystery && !seen.has(it.videoId) && seen.add(it.videoId))
+      .slice(0, PL_SONGS)
+      .map((it) => ({ videoId: it.videoId, title: it.title, author: it.author || '', duration: it.duration || 0 }));
+  }
+  function savePls() {
+    try { localStorage.setItem('tj:pls', JSON.stringify(pls)); return true; } catch { toast('Sem espaço no aparelho pra guardar mais playlists'); return false; }
+  }
+  const plTime = (p) => {
+    const min = Math.round(p.items.reduce((a, it) => a + (it.duration || 0), 0) / 60);
+    return min ? (min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}` : `${min} min`) : '';
+  };
+  function renderPls() {
+    els.pls.innerHTML = `<div class="list-tools">${Object.entries(PL_SOURCES).map(([k, s]) =>
+      `<button type="button" class="chip" data-plsave="${k}" aria-pressed="${plSource === k}">💾 Salvar ${s.label}</button>`).join('')}</div>` +
+      (plSource ? `<form class="pw-row pl-form"><input class="field" name="pl" maxlength="40" placeholder="Nome da playlist (ex.: Churrasco)" autocomplete="off"><button class="btn primary">Salvar</button></form>` : '') +
+      (pls.length ? pls.map((p) => `
+        <div class="item">
+          <img src="https://i.ytimg.com/vi/${esc(p.items[0]?.videoId)}/mqdefault.jpg" alt="" loading="lazy">
+          <div class="meta">
+            <div class="item-title" title="${esc(p.items.slice(0, 15).map((it) => it.title).join('\n'))}">${esc(p.name)}</div>
+            <div class="sub">${esc([`${p.items.length} ${p.items.length === 1 ? 'música' : 'músicas'}`, plTime(p)].filter(Boolean).join(' · '))}</div>
+          </div>
+          <div class="actions">
+            <button class="icon-btn sm" data-plload="${esc(p.id)}" title="Pôr tudo na fila">${ICONS.add}</button>
+            <button class="icon-btn sm" data-plyt="${esc(p.id)}" title="Abrir no YouTube (até 50)">${ICONS.playNow}</button>
+            <button class="icon-btn sm" data-pldel="${esc(p.id)}" title="Apagar a playlist">${ICONS.remove}</button>
+          </div>
+        </div>`).join('')
+        : plSource ? '' : '<div class="placeholder">Gostou da fila de hoje? Salva com um nome e carrega outro dia com um toque.<br>As playlists ficam salvas neste aparelho.</div>');
+  }
+  els.pls.addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.plsave) {
+      const k = b.dataset.plsave;
+      if (plSource === k) plSource = '';
+      else if (k !== 'favs' && mystery()) return toast('Durante o jogo não dá: entregaria as músicas 🤫');
+      else if (!plItems(k).length) return toast(`Não tem nada pra salvar: ${PL_SOURCES[k].label} ${k === 'queue' ? 'está vazia' : 'estão vazias'}`);
+      else plSource = k;
+      renderPls();
+      els.pls.querySelector('input')?.focus();
+      return;
+    }
+    const p = pls.find((x) => x.id === (b.dataset.plload || b.dataset.plyt || b.dataset.pldel));
+    if (!p) return;
+    if (b.dataset.plyt) {
+      window.open(`https://www.youtube.com/watch_videos?video_ids=${p.items.slice(0, 50).map((it) => it.videoId).join(',')}`, '_blank', 'noopener');
+      return;
+    }
+    if (b.dataset.pldel) {
+      const i = pls.indexOf(p);
+      pls.splice(i, 1);
+      savePls();
+      renderPls();
+      toast(`“${p.name}” apagada`, { label: 'Desfazer', run() { pls.splice(i, 0, p); savePls(); renderPls(); } });
+      return;
+    }
+    b.disabled = true;
+    const r = await emit('addMany', { name: p.name, items: p.items });
+    b.disabled = false;
+    if (!r || r.error) return toast(r?.error || 'Não deu pra carregar agora');
+    bumpStat('added', r.added);
+    toast(`💾 “${p.name}”: ${r.added} na fila${r.skipped ? ` (${r.skipped} não entraram)` : ''}`);
+  });
+  els.pls.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = els.pls.querySelector('input');
+    const name = input.value.trim().slice(0, 40);
+    if (!name) return input.focus();
+    const items = plItems(plSource);
+    const same = pls.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (!items.length) return toast('Não tem nada pra salvar');
+    if (!same && pls.length >= PL_MAX) return toast(`Dá pra guardar até ${PL_MAX} playlists. Apaga alguma primeiro.`);
+    if (same && !confirm(`Já existe “${same.name}”. Trocar as músicas dela?`)) return;
+    const before = pls;
+    pls = [{ id: same?.id || Math.random().toString(36).slice(2, 12), name, items, at: Date.now() }, ...pls.filter((p) => p !== same)];
+    if (!savePls()) { pls = before; return; }
+    plSource = '';
+    renderPls();
+    toast(`💾 “${name}” salva com ${items.length} ${items.length === 1 ? 'música' : 'músicas'}`);
+  });
+  renderPls();
+
+  // ---------------------------------------------------------------------------
+  // 👤 Meu perfil: números guardados só neste aparelho
+  // ---------------------------------------------------------------------------
+  const freshStats = () => ({ since: Date.now(), sec: 0, added: 0, reacts: 0, jams: 0, artists: {} });
+  let stats = freshStats();
+  try {
+    const s = JSON.parse(localStorage.getItem('tj:stats'));
+    if (s && typeof s === 'object') stats = { ...stats, ...s, artists: s.artists && typeof s.artists === 'object' ? s.artists : {} };
+  } catch {}
+  let recent = [];
+  try { recent = JSON.parse(localStorage.getItem('tj:rooms') || '[]').filter((r) => /^[a-z0-9-]{3,32}$/.test(r?.id)); } catch {}
+  function saveStats() { try { localStorage.setItem('tj:stats', JSON.stringify(stats)); } catch {} }
+  function bumpStat(k, n = 1) { stats[k] = (Number(stats[k]) || 0) + (Number(n) || 0); saveStats(); }
+  // Conta uma jam nova por sala a cada 6 h (recarregar a página não infla o número)
+  function noteJam() {
+    const old = recent.find((r) => r.id === roomId);
+    if (!old || Date.now() - old.at > 6 * 3600 * 1000) bumpStat('jams');
+    recent = [{ id: roomId, at: Date.now() }, ...recent.filter((r) => r.id !== roomId)].slice(0, 8);
+    try { localStorage.setItem('tj:rooms', JSON.stringify(recent)); } catch {}
+  }
+  const artistOf = (it) => {
+    const m = String(it.title || '').match(/^(.+?)\s+[-–—|]\s+/);
+    return (m ? m[1] : String(it.author || '')).replace(/vevo$/i, '').replace(/\s*-\s*topic$/i, '').replace(/\s*[([].*$/, '').replace(/\s+(ft|feat)\.?\s.*$/i, '').trim().slice(0, 60);
+  };
+  // Tempo ouvindo: só conta com o som saindo aqui de verdade
+  let heardAt = 0;
+  setInterval(() => {
+    const now = Date.now();
+    const cur = state?.current;
+    const hearing = cur && state.playing && playerReady && !muted && volume > 0 && player.getPlayerState?.() === 1;
+    if (hearing && heardAt) {
+      const sec = Math.min((now - heardAt) / 1000, 70); // aba no fundo roda mais devagar
+      stats.sec += sec;
+      const a = artistOf(cur);
+      if (a) stats.artists[a] = (stats.artists[a] || 0) + sec;
+      const names = Object.keys(stats.artists);
+      if (names.length > 300) stats.artists = Object.fromEntries(Object.entries(stats.artists).sort((x, y) => y[1] - x[1]).slice(0, 200));
+      saveStats();
+    }
+    heardAt = hearing ? now : 0;
+  }, 5000);
+  const longTime = (sec) => {
+    const min = Math.floor(sec / 60);
+    return min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}`;
+  };
+  function openMe() {
+    const nm = me ? me.name : els.nameInput.value.trim();
+    paintAvatar(els.meAvatar, me ? me.avatar : profile.avatar, me?.color || profile.color, nm, profile.img);
+    els.meName.textContent = nm || 'Seu perfil';
+    els.meSince.textContent = `no TrueJam desde ${new Date(stats.since).toLocaleDateString('pt-BR')}`;
+    els.meTiles.innerHTML = [
+      [longTime(stats.sec), 'ouvindo'], [stats.jams, stats.jams === 1 ? 'jam' : 'jams'],
+      [stats.added, stats.added === 1 ? 'música adicionada' : 'músicas adicionadas'], [stats.reacts, stats.reacts === 1 ? 'reação' : 'reações'],
+      [favs.length, favs.length === 1 ? 'favorita' : 'favoritas'], [pls.length, pls.length === 1 ? 'playlist' : 'playlists'],
+    ].map(([n, l]) => `<div class="tile"><b>${esc(n)}</b><span>${esc(l)}</span></div>`).join('');
+    const top = Object.entries(stats.artists).sort((a, b) => b[1] - a[1]).slice(0, 5).filter(([, s]) => s >= 30);
+    els.meArtists.hidden = !top.length;
+    els.meArtists.innerHTML = '<div class="room-lbl">🎤 Quem você mais ouviu</div>' + top.map(([n, s]) =>
+      `<div class="bar-row"><span class="bar-n">${esc(n)}</span><span class="bar"><i style="width:${Math.max(4, Math.round((s / top[0][1]) * 100))}%"></i></span><span class="bar-v">${longTime(s)}</span></div>`).join('');
+    const rs = recent.filter((r) => !joined || r.id !== roomId);
+    els.meRooms.hidden = !rs.length;
+    els.meRooms.innerHTML = '<div class="room-lbl">🕘 Salas recentes</div><div class="me-rooms">' + rs.map((r) =>
+      `<button type="button" class="chip" data-goroom="${esc(r.id)}" title="Última vez: ${esc(new Date(r.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}">${esc(r.id)}</button>`).join('') + '</div>';
+    els.meModal.hidden = false;
+  }
+  const closeMe = () => { els.meModal.hidden = true; };
+  els.meBtn.onclick = openMe;
+  els.meClose.onclick = closeMe;
+  els.meEdit.onclick = () => { closeMe(); openProfile(); };
+  els.meModal.addEventListener('click', (e) => {
+    if (e.target === els.meModal) return closeMe();
+    const g = e.target.closest('[data-goroom]');
+    if (!g) return;
+    if (joined) { location.href = `/room/${g.dataset.goroom}`; return; }
+    closeMe();
+    const n = getName();
+    if (n) enterRoom(g.dataset.goroom, n);
+  });
+  els.meReset.onclick = () => {
+    if (!confirm('Zerar seus números e a lista de salas recentes? Favoritas e playlists continuam.')) return;
+    stats = freshStats();
+    recent = [];
+    saveStats();
+    localStorage.removeItem('tj:rooms');
+    openMe();
+  };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.meModal.hidden) closeMe(); });
 
   function renderFavs() {
     els.favs.innerHTML = favs.length
@@ -1473,6 +1668,7 @@
       els.queueOpts.hidden = queueView !== 'queue';
       els.history.hidden = queueView !== 'history';
       els.favs.hidden = queueView !== 'favs';
+      els.pls.hidden = queueView !== 'pls';
     };
   });
 
@@ -1783,6 +1979,7 @@
           ? `<button type="button" class="icon-btn sm crown-btn" data-crown="${esc(u.id)}" data-name="${esc(u.name)}" title="Passar a coroa pra ${esc(u.name)}">👑</button>`
           : ''}
       </div>`).join('') +
+      '<button type="button" class="edit-me" data-me>👤 Meu perfil</button>' +
       '<button type="button" class="edit-me" data-editme>✏️ Mudar nome, avatar e cor</button>' +
       '<button type="button" class="edit-me" data-roomset>⚙️ Coroa, senha e travas da sala</button>';
   }
@@ -1794,6 +1991,10 @@
   }
   els.users.addEventListener('click', () => toggleUsersPop());
   els.usersPop.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-me]')) {
+      toggleUsersPop(false);
+      return openMe();
+    }
     if (e.target.closest('[data-roomset]')) {
       toggleUsersPop(false);
       return openRoom();

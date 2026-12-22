@@ -1028,6 +1028,7 @@ io.on('connection', (socket) => {
   const reactLimit = rateLimiter(8, 3000);
   const similarLimit = rateLimiter(3, 60 * 1000);
   const pwLimit = rateLimiter(6, 60 * 1000);
+  const manyLimit = rateLimiter(4, 60 * 1000);
   const settingsLimit = rateLimiter(12, 10 * 1000);
   const isOwner = () => Boolean(room?.owner) && user?.key === room.owner;
   // Trava ligada e quem tem a coroa está na sala: só ela pode.
@@ -1153,6 +1154,42 @@ io.on('connection', (socket) => {
     if (!r.current) startNext(r);
     else broadcastState(r);
     reply(cb, { ok: true });
+  }));
+
+  // 💾 Playlist salva no aparelho de alguém: entra inteira no fim da fila.
+  socket.on('addMany', act(async ({ name, items }, cb) => {
+    if (!manyLimit()) return reply(cb, { error: 'Calma! Espera um minutinho pra carregar outra playlist.' });
+    const r = room;
+    const u = user;
+    const space = MAX_QUEUE - r.queue.length;
+    if (space <= 0) return reply(cb, { error: 'A fila está cheia' });
+    const asked = new Map();
+    for (const it of (Array.isArray(items) ? items : []).slice(0, 200)) {
+      if (it && /^[\w-]{11}$/.test(it.videoId) && !asked.has(it.videoId)) asked.set(it.videoId, it);
+    }
+    if (!asked.size) return reply(cb, { error: 'Essa playlist está vazia' });
+    // Confere no YouTube só o que ainda não conhecemos (vídeos somem ou são bloqueados com o tempo).
+    const unknown = [...asked.keys()].filter((id) => !blocked.has(id) && !metaCache.has(id));
+    let checked = false;
+    if (YT_KEY && unknown.length) {
+      try { await fetchVideoDetails(unknown); checked = true; } catch (e) { log('[playlist salva] sem conferir:', e.message); }
+    }
+    const list = [];
+    for (const [id, raw] of asked) {
+      if (list.length >= space) break;
+      const known = metaCache.get(id);
+      if (blocked.has(id) || known?.embeddable === false || known?.live || (!known && checked)) continue;
+      const it = known || sanitizeItem(raw);
+      if (it) list.push(makeItem(id, it, u.name, u.avatar));
+    }
+    if (rooms.get(r.id) !== r || !r.users.has(u.id)) return reply(cb, { error: 'Você saiu da sala.' });
+    if (!list.length) return reply(cb, { error: 'Nenhuma música dessa playlist pode tocar aqui 😕' });
+    enqueue(r, list, false);
+    const plName = clean(name, 40);
+    pushChat(r, { type: 'system', text: `💾 ${u.name} carregou a playlist ${plName ? `“${plName}” ` : ''}(${list.length} ${list.length === 1 ? 'música' : 'músicas'})` });
+    if (!r.current) startNext(r);
+    else broadcastState(r);
+    reply(cb, { ok: true, added: list.length, skipped: asked.size - list.length });
   }));
 
   socket.on('similar', act(async ({ videoId }, cb) => {
