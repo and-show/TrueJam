@@ -778,3 +778,7 @@ body.game-on .msg.add-msg { filter: blur(5px); user-select: none; }
   display: inline-block; width: 18px; height: 18px; border-radius: 50%; vertical-align: -4px; margin-right: 5px;
   background-size: cover; background-position: center; background-color: var(--panel2);
 }
+
+/* ☀️ Manter a tela ligada */
+.wake-btn { font-size: 16px; opacity: .55; }
+.wake-btn[aria-pressed="true"] { opacity: 1; background: var(--orange-soft); box-shadow: inset 0 0 0 1px var(--orange); }

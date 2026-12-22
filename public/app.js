@@ -41,7 +41,7 @@
     gameScores: $('#gameScores'), gameStop: $('#gameStop'), gameCover: $('#gameCover'), gameCoverLeft: $('#gameCoverLeft'),
     gameGuessBtn: $('#gameGuessBtn'),
     nowBox: $('.now'), giftBtn: $('#giftBtn'), giftPop: $('#giftPop'),
-    keysBtn: $('#keysBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
+    keysBtn: $('#keysBtn'), wakeBtn: $('#wakeBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
   };
 
@@ -275,6 +275,7 @@
     els.app.hidden = false;
     els.roomCode.textContent = id;
     joined = true;
+    applyWake();
     if (socket.connected) doJoin();
     loadYouTube();
     fetch('/api/config').then((r) => r.json()).then((c) => {
@@ -1465,8 +1466,45 @@
   // ---------------------------------------------------------------------------
   let tvOn = false;
   let tvWentFullscreen = false;
+  // ☀️ Manter a tela ligada (Wake Lock): a tela não apaga enquanto a jam está aberta.
+  // O navegador solta a trava quando a aba sai da frente; pegamos de novo quando ela volta.
+  let wakeWanted = localStorage.getItem('tj:wake') === '1';
+  let wakeLock = null;
+  let wakeBusy = false;
+  async function applyWake() {
+    if (!('wakeLock' in navigator) || wakeBusy) return;
+    const want = (wakeWanted || tvOn) && joined && !document.hidden;
+    wakeBusy = true;
+    try {
+      if (want && !wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } else if (!want && wakeLock) {
+        const l = wakeLock;
+        wakeLock = null;
+        await l.release();
+      }
+    } catch { wakeLock = null; } finally { wakeBusy = false; }
+    if (Boolean(wakeLock) !== ((wakeWanted || tvOn) && joined && !document.hidden) && !document.hidden) setTimeout(applyWake, 1000);
+  }
+  function renderWake() {
+    els.wakeBtn.setAttribute('aria-pressed', String(wakeWanted));
+    els.wakeBtn.title = wakeWanted ? 'Tela ligada: não vai apagar (toque pra desligar)' : 'Manter a tela ligada';
+  }
+  els.wakeBtn.hidden = !('wakeLock' in navigator);
+  renderWake();
+  els.wakeBtn.onclick = () => {
+    wakeWanted = !wakeWanted;
+    localStorage.setItem('tj:wake', wakeWanted ? '1' : '');
+    renderWake();
+    applyWake();
+    toast(wakeWanted ? '☀️ A tela vai ficar ligada enquanto a jam estiver aberta' : 'A tela volta a apagar normalmente');
+  };
+  document.addEventListener('visibilitychange', applyWake);
+
   function toggleTv(on = !tvOn) {
     tvOn = on;
+    applyWake(); // no telão a tela não pode apagar
     document.body.classList.toggle('tv', on);
     els.tvSide.hidden = !on;
     els.tvBtn.setAttribute('aria-pressed', String(on));
