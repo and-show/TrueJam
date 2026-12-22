@@ -47,7 +47,7 @@
     roomHint: $('#roomHint'), roomClose: $('#roomClose'), pubToggle: $('#pubToggle'),
     openRooms: $('#openRooms'), openList: $('#openList'), pls: $('#pls'),
     imgBar: $('#imgBar'), imgPrev: $('#imgPrev'), imgInfo: $('#imgInfo'), imgCancel: $('#imgCancel'),
-    imgBtn: $('#imgBtn'), imgInput: $('#imgInput'), imgModal: $('#imgModal'), imgBig: $('#imgBig'),
+    imgBtn: $('#imgBtn'), imgInput: $('#imgInput'), imgModal: $('#imgModal'), imgBig: $('#imgBig'), imgName: $('#imgName'), photoCard: $('#photoCard'),
     recapModal: $('#recapModal'), recapBody: $('#recapBody'), recapClose: $('#recapClose'), recapShare: $('#recapShare'),
     meBtn: $('#meBtn'), meModal: $('#meModal'), meAvatar: $('#meAvatar'), meName: $('#meName'), meSince: $('#meSince'),
     meEdit: $('#meEdit'), meTiles: $('#meTiles'), meArtists: $('#meArtists'), meRooms: $('#meRooms'),
@@ -1807,8 +1807,10 @@
   let users = [];
   const stOf = (u) => STATUS[u.status] || STATUS.sync;
   const timedOut = (u) => (u.timeoutUntil || 0) > serverNow();
-  const avatar = (u) =>
-    `<div class="avatar${me && u.id === me.id ? ' me' : ''}${u.avatar && !u.avatarImg ? ' emo' : ''}${u.avatarImg ? ' has-img' : ''}${timedOut(u) ? ' to' : ''}" style="background-color:${esc(u.color)}${u.avatarImg ? `;background-image:url('${esc(u.avatarImg)}')` : ''}">${esc(u.avatarImg ? initials(u.name) : u.avatar || initials(u.name))}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
+  // data-photo/data-who: é o que a foto ampliada usa. "view" = na lista de pessoas, dá pra abrir pelo teclado também
+  const photoAttrs = (img, name) => ` data-photo="${esc(img)}" data-who="${esc(name)}"`;
+  const avatar = (u, view) =>
+    `<div class="avatar${me && u.id === me.id ? ' me' : ''}${u.avatar && !u.avatarImg ? ' emo' : ''}${u.avatarImg ? ' has-img' : ''}${timedOut(u) ? ' to' : ''}"${u.avatarImg ? photoAttrs(u.avatarImg, u.name) + ' title=""' : ''}${u.avatarImg && view === true ? ` role="button" tabindex="0" aria-label="Ver a foto de ${esc(u.name)}"` : ''} style="background-color:${esc(u.color)}${u.avatarImg ? `;background-image:url('${esc(u.avatarImg)}')` : ''}">${esc(u.avatarImg ? initials(u.name) : u.avatar || initials(u.name))}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
 
   // ---------------------------------------------------------------------------
   // 👑 Coroa: configurações da sala
@@ -2068,7 +2070,7 @@
       : `${users.length} ${users.length === 1 ? 'pessoa' : 'pessoas'} na jam`;
     els.usersPop.innerHTML = `<div class="head">${head}</div>` + users.map((u) => `
       <div class="u${me && u.id === me.id ? ' mine' : ''}"${me && u.id === me.id ? ' data-editname title="Trocar meu nome"' : ''}>
-        ${avatar(u)}
+        ${avatar(u, !(me && u.id === me.id))}
         <span class="nm">${esc(u.name)}${u.owner ? ' <span class="crown" title="Tem a coroa da sala">👑</span>' : ''}${me && u.id === me.id ? ' <small>(você)</small>' : ''}</span>
         ${timedOut(u)
           ? `<span class="stx to">⏳ timeout ${fmt(Math.max(0, (u.timeoutUntil - serverNow()) / 1000))}</span>`
@@ -2091,7 +2093,13 @@
     if (show) renderUsersPop();
   }
   els.users.addEventListener('click', () => toggleUsersPop());
+  els.usersPop.addEventListener('keydown', (e) => {
+    const ph = e.target.closest('[data-photo][role="button"]');
+    if (ph && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openPhoto(ph); }
+  });
   els.usersPop.addEventListener('click', async (e) => {
+    const ph = e.target.closest('[data-photo][role="button"]'); // na própria linha, tocar continua abrindo a edição
+    if (ph) return openPhoto(ph);
     if (e.target.closest('[data-me]')) {
       toggleUsersPop(false);
       return openMe();
@@ -2123,9 +2131,9 @@
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleUsersPop(); }
   });
   document.addEventListener('click', (e) => {
-    if (!els.usersPop.hidden && !e.target.closest('.users-wrap')) toggleUsersPop(false);
+    if (!els.usersPop.hidden && !e.target.closest('.users-wrap, .modal')) toggleUsersPop(false); // fechar a foto não fecha a lista
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleUsersPop(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !anyModalOpen()) toggleUsersPop(false); });
   renderFavs();
 
   // ---------------------------------------------------------------------------
@@ -2171,7 +2179,8 @@
     els.emojiGrid.classList.toggle('dim', Boolean(draft.img));
   }
 
-  // Foto: recorta o centro num quadrado e reduz pra 128x128 aqui mesmo (fica ~10 KB)
+  // Foto: recorta o centro num quadrado e reduz pra 384x384 aqui mesmo (fica em torno de 30 KB).
+  // Foto muito detalhada que não couber no limite cai pra um tamanho menor
   async function shrinkPhoto(file) {
     const url = URL.createObjectURL(file);
     try {
@@ -2179,14 +2188,16 @@
       const side = Math.min(img.naturalWidth, img.naturalHeight);
       if (!side) throw new Error('vazia');
       const cv = document.createElement('canvas');
-      cv.width = cv.height = 128;
       const ctx = cv.getContext('2d');
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 128, 128);
-      for (const q of [0.85, 0.7, 0.5]) {
-        let out = cv.toDataURL('image/webp', q);
-        if (!out.startsWith('data:image/webp')) out = cv.toDataURL('image/jpeg', q); // Safari antigo não gera webp
-        if (out.length < 55000) return out;
+      for (const px of [384, 256, 128]) {
+        cv.width = cv.height = px;
+        ctx.imageSmoothingQuality = 'high'; // mudar o tamanho do canvas zera isso
+        ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, px, px);
+        for (const q of [0.85, 0.7, 0.5]) {
+          let out = cv.toDataURL('image/webp', q);
+          if (!out.startsWith('data:image/webp')) out = cv.toDataURL('image/jpeg', q); // Safari não gera webp
+          if (out.length < 55000) return out;
+        }
       }
       throw new Error('grande');
     } finally {
@@ -2310,7 +2321,9 @@
     if (r && msg) { socket.emit('chatReact', { id: msg.dataset.id, emoji: r.dataset.mreact }); msg.classList.remove('open'); return; }
     if (e.target.closest('[data-reply]') && msg) { msg.classList.remove('open'); startReply(msg.dataset.id); return; }
     const im = e.target.closest('[data-img]');
-    if (im) { els.imgBig.src = im.dataset.img; els.imgModal.hidden = false; return; }
+    if (im) { openImg(im.dataset.img); return; }
+    const ph = e.target.closest('[data-photo]');
+    if (ph) { openPhoto(ph); return; }
     const j = e.target.closest('[data-jump]');
     if (j) {
       const t = els.messages.querySelector(`[data-id="${CSS.escape(j.dataset.jump)}"]`);
@@ -2389,7 +2402,7 @@
       div.dataset.id = m.id;
       div.innerHTML =
         (m.reply ? `<div class="quote" data-jump="${esc(m.reply.id)}" title="Ver a mensagem original">↩ <b>${esc(m.reply.name)}</b> ${esc(m.reply.text)}</div>` : '') +
-        `<span class="who" style="color:${esc(m.color)}">${m.avatarImg ? `<span class="mini-av" style="background-image:url('${esc(m.avatarImg)}')"></span>` : m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>` +
+        `<span class="who"${m.avatarImg ? photoAttrs(m.avatarImg, m.name) : ''} style="color:${esc(m.color)}">${m.avatarImg ? `<span class="mini-av" style="background-image:url('${esc(m.avatarImg)}')"></span>` : m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>` +
         `<span class="txt">${withMentions(m.text || '')}</span><span class="at">${time}</span>` +
         (m.img ? `<button type="button" class="chat-img" data-img="${esc(m.img)}" title="Ver maior"><img src="${esc(m.img)}" alt="Foto de ${esc(m.name)}"></button>` : '') +
         '<div class="mreacts" hidden></div>' +
@@ -2475,9 +2488,83 @@
   const chatBox = els.messages.closest('.chat');
   chatBox.addEventListener('dragover', (e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
   chatBox.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; if (f) { e.preventDefault(); takePic(f); } });
-  const closeImg = () => { els.imgModal.hidden = true; els.imgBig.removeAttribute('src'); };
+  // Foto em tela cheia: do chat (sem nome) ou de uma pessoa (com o nome embaixo)
+  let photoFrom = null; // de quem era a foto aberta pelo teclado, pra devolver o foco
+  function openImg(src, who = '') {
+    hidePhotoCard();
+    photoFrom = null;
+    els.imgModal.classList.toggle('person', Boolean(who));
+    els.imgBig.style.width = '';
+    els.imgBig.alt = who ? `Foto de ${who}` : 'Foto do chat';
+    els.imgName.textContent = who;
+    els.imgName.hidden = !who;
+    els.imgBig.src = src;
+    els.imgModal.hidden = false;
+  }
+  function openPhoto(el) {
+    const byKey = document.activeElement === el;
+    openImg(el.dataset.photo, el.dataset.who);
+    if (byKey) photoFrom = el.dataset.who;
+  }
+  // foto de pessoa: amplia, mas sem passar do que a resolução aguenta (as antigas têm só 128px)
+  els.imgBig.onload = () => {
+    if (els.imgModal.classList.contains('person')) els.imgBig.style.width = `${Math.min(420, els.imgBig.naturalWidth * 2)}px`;
+  };
+  els.imgBig.onerror = () => { closeImg(); toast('Essa foto não está mais disponível'); };
+  const closeImg = () => {
+    els.imgModal.hidden = true;
+    els.imgBig.removeAttribute('src');
+    if (photoFrom && !els.usersPop.hidden) els.usersPop.querySelector(`[data-photo][data-who="${CSS.escape(photoFrom)}"]`)?.focus();
+    photoFrom = null;
+  };
   els.imgModal.onclick = closeImg;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.imgModal.hidden) closeImg(); });
+
+  // Passar o mouse numa foto de perfil mostra ela maior, do lado. No toque não existe "passar": lá é tocar.
+  let cardEl = null, cardTimer = 0, cardAt = [0, 0];
+  function hidePhotoCard() {
+    clearTimeout(cardTimer);
+    cardEl = null;
+    els.photoCard.hidden = true;
+  }
+  function showPhotoCard() {
+    // a lista pode ter sido redesenhada durante a espera: pega a foto que está embaixo do mouse agora
+    if (cardEl && !cardEl.isConnected) cardEl = document.elementFromPoint(...cardAt)?.closest('[data-photo]');
+    const el = cardEl;
+    if (!el) return hidePhotoCard();
+    const card = els.photoCard;
+    const u = users.find((x) => x.name === el.dataset.who);
+    card.querySelector('img').src = el.dataset.photo;
+    card.querySelector('b').textContent = el.dataset.who;
+    card.querySelector('span').textContent = u ? stOf(u)[1] : '';
+    card.hidden = false;
+    const r = el.getBoundingClientRect();
+    const w = card.offsetWidth, h = card.offsetHeight, gap = 10;
+    const pop = el.closest('.users-pop')?.getBoundingClientRect();
+    let x = r.left + r.width / 2 - w / 2;
+    let y = r.bottom + gap + h <= innerHeight ? r.bottom + gap : r.top - gap - h;
+    if (pop && pop.left - gap - w >= 8) { x = pop.left - gap - w; y = r.top - 8; } // na lista: ao lado, sem tampar os nomes
+    card.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
+    card.style.top = `${Math.max(8, Math.min(y, innerHeight - h - 8))}px`;
+  }
+  document.addEventListener('pointerover', (e) => {
+    const el = e.pointerType === 'mouse' ? e.target.closest?.('[data-photo]') : null;
+    if (!el || (!els.usersPop.hidden && el.closest('#users'))) return hidePhotoCard();
+    // a lista é redesenhada a toda hora: mesma pessoa e mesma foto, o cartão fica onde está
+    const same = cardEl && cardEl.dataset.photo === el.dataset.photo && cardEl.dataset.who === el.dataset.who;
+    cardAt = [e.clientX, e.clientY];
+    if (same && (cardEl === el || !cardEl.isConnected)) { cardEl = el; return; }
+    const wasOpen = !els.photoCard.hidden;
+    hidePhotoCard();
+    cardEl = el;
+    cardTimer = setTimeout(showPhotoCard, wasOpen ? 40 : 180);
+  });
+  els.photoCard.querySelector('img').onerror = hidePhotoCard;
+  document.documentElement.addEventListener('pointerleave', hidePhotoCard);
+  document.addEventListener('pointerdown', hidePhotoCard);
+  // só some se rolou o lugar onde a foto está (o chat rola sozinho a cada mensagem)
+  document.addEventListener('scroll', (e) => { if (cardEl && e.target.contains(cardEl)) hidePhotoCard(); }, true);
+  document.addEventListener('keydown', hidePhotoCard);
   async function sendPic(text) {
     if (picBusy) return;
     picBusy = true;

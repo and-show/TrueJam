@@ -1040,7 +1040,7 @@ async function importPlaylist(room, user, listId, next) {
 
 const REACTIONS = ['🔥', '😂', '❤️', '👏', '😮', '🎉'];
 
-// Foto de avatar: o navegador já manda recortada e pequena (128x128). Aqui só confere que é
+// Foto de avatar: o navegador já manda recortada e pequena (até 384x384). Aqui só confere que é
 // mesmo uma imagem (pelos primeiros bytes, não pelo que o cliente diz), guarda na memória e
 // devolve um endereço. Assim a foto não vai junto em cada atualização da sala, e o navegador
 // guarda em cache. Se o servidor reiniciar, cada um manda a sua de novo ao reconectar.
