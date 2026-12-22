@@ -199,7 +199,7 @@ function renderIndex(req, roomId) {
     `<meta property="og:url" content="${escAttr(url)}">`,
     `<meta property="og:image" content="${escAttr(image)}">`,
     '<meta name="twitter:card" content="summary_large_image">',
-    '<meta name="theme-color" content="#0a0a08">',
+    '<meta name="theme-color" content="#0f0808">',
   ].join('\n  ');
   return INDEX_HTML.replace('<!--OG-->', tags);
 }
@@ -238,7 +238,7 @@ app.get('/api/qr', async (req, res) => {
   const id = String(req.query.room || '').toLowerCase();
   if (!/^[a-z0-9-]{3,32}$/.test(id)) return res.status(400).end();
   const svg = await QRCode.toString(`${req.protocol}://${req.get('host')}/room/${id}`, {
-    type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0a0a08', light: '#f3f0e5' },
+    type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0f0808', light: '#f7f0f0' },
   });
   res.type('image/svg+xml').set('Cache-Control', 'public, max-age=86400').send(svg);
 });

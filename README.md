@@ -2,7 +2,7 @@
 
 Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma Jam do Spotify.
 
-Visual em preto, verde oliva e laranja, com brilho da capa da música atrás do vídeo (no PC) e equalizador animado na música que está tocando.
+Visual em preto e vermelho, com brilho da capa da música atrás do vídeo (no PC) e equalizador animado na música que está tocando.
 
 - Salas com link de convite
 - Fila compartilhada: qualquer um adiciona, remove (com **Desfazer**), toca agora, põe para tocar a seguir ou **arrasta pela alça ⋮⋮** para mudar a ordem (funciona com o dedo no celular)
@@ -14,7 +14,7 @@ Visual em preto, verde oliva e laranja, com brilho da capa da música atrás do 
 - **Coroa 👑, senha 🔒 e travas**: quem cria a sala fica com a coroa. No ⚙️ ao lado do código da sala dá pra pôr senha e travar o player (play/pausa/avançar), os pulos (quem tem a coroa pula na hora, sem votação) e a fila/jogo/modos (cada um ainda adiciona e tira as próprias músicas). A coroa passa pra outra pessoa pelo 👑 na lista de pessoas; se quem tem a coroa ficar mais de 10 min fora, ela vai pra quem está há mais tempo na sala, e enquanto está fora as travas não valem. Quem já está na sala quando a senha entra ganha um passe (preso ao aparelho), então ninguém fica trancado pra fora quando o servidor reinicia; trocar a senha cancela os passes. A senha nunca vai pros outros, e chutar senha trava depois de 6 tentativas por minuto
 - **🌐 Salas abertas**: quem tem a coroa pode marcar a sala como aberta (no ⚙️). Aí ela aparece na tela inicial do TrueJam pra qualquer um entrar, mostrando só o que está tocando e quantas pessoas tem (nenhum nome; no jogo, nem a música). Se tiver senha, aparece com 🔒 e quem chegar ainda precisa dela
 - **💾 Playlists salvas**: na aba Playlists dá pra salvar a fila, as tocadas ou as favoritas com um nome e, outro dia, pôr tudo na fila com um toque (até 40 playlists de 200 músicas, salvas no aparelho; músicas que saíram do ar são puladas)
-- **🎨 Cores**: laranja é sempre ação, oliva é sempre ligado/selecionado. A paleta fica no topo do style.css, com contraste conferido (WCAG) e estados que não se confundem no daltonismo e ainda têm formas diferentes (cheio, anel, gota, losango, traço)
+- **🎨 Cores**: vermelho é sempre ação, creme é sempre ligado/selecionado, âmbar é aviso e roxo é erro. A paleta fica no topo do style.css, com contraste conferido (WCAG) e estados que não se confundem no daltonismo e ainda têm formas diferentes (cheio, anel, gota, losango, traço)
 - **📷 Fotos e GIFs no chat**: pelo 📷, colando (Ctrl+V) ou arrastando pro chat. A foto é reduzida no aparelho (até 1280px, o que também tira a localização do arquivo); GIF vai inteiro, até 2 MB. Até 5 por minuto por pessoa. Ficam só na memória do servidor e somem com a mensagem, a sala ou um reinício
 - **📊 Retrospectiva da jam**: na aba Tocadas, um resumo com o tempo de música, a mais curtida, quem mais adicionou e os artistas da noite. Dá pra compartilhar como imagem (feita no próprio aparelho). Zera quando a sala fica vazia por 30 min ou o servidor reinicia
 - **👤 Meu perfil**: tempo ouvindo, jams, músicas adicionadas, reações, artistas mais ouvidos e salas recentes. Fica só no aparelho, nada vai pro servidor

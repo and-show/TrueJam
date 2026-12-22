@@ -1459,24 +1459,24 @@
     const fit = (t, max) => { let x = String(t); if (g.measureText(x).width <= max) return x; const a = [...x]; while (a.length && g.measureText(a.join('') + '…').width > max) a.pop(); return a.join('').trimEnd() + '…'; };
     const text = (t, x, y, color, max = W - X - x) => { g.fillStyle = color; g.fillText(fit(t, max), x, y); };
     g.fillStyle = v('--bg'); g.fillRect(0, 0, W, H);
-    for (const [cx, cy, rad, col] of [[0, 0, 900, v('--olive')], [W, 80, 700, v('--orange')]]) {
+    for (const [cx, cy, rad, col] of [[0, 0, 900, v('--act')], [W, 80, 700, v('--act')]]) {
       const gr = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
       gr.addColorStop(0, col); gr.addColorStop(1, 'transparent');
       g.globalAlpha = 0.22; g.fillStyle = gr; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
     }
     font(64, 900); text('True', X, 140, v('--text'));
-    text('Jam', X + g.measureText('True').width, 140, v('--orange'));
+    text('Jam', X + g.measureText('True').width, 140, v('--act'));
     font(30); text(`Jam ${roomId} · ${new Date(r.since).toLocaleDateString('pt-BR')}`, X, 190, v('--muted'));
     font(150, 800); text(longTime(r.sec), X, 370, v('--text'));
     font(36); text(`de música · ${plural(r.songs, 'música', 'músicas')} · ${plural(r.reacts, 'reação', 'reações')} ${r.emojis.map((e) => e[0]).join(' ')}`, X, 425, v('--muted'));
     let y = 520;
-    const head = (t) => { font(28, 700); text(t, X, y, v('--olive-hi')); y += 56; };
+    const head = (t) => { font(28, 700); text(t, X, y, v('--sel-hi')); y += 56; };
     const bars = (rows) => {
       const top = Math.max(1, ...rows.map((x) => x[1]));
       for (const [n, val, label] of rows) {
         font(36, 600); text(n, X, y, v('--text'), 440);
         g.fillStyle = v('--panel2'); g.beginPath(); g.roundRect(540, y - 24, 320, 20, 10); g.fill();
-        g.fillStyle = v('--olive'); g.beginPath(); g.roundRect(540, y - 24, Math.max(20, 320 * (val / top)), 20, 10); if (val) g.fill();
+        g.fillStyle = v('--sel'); g.beginPath(); g.roundRect(540, y - 24, Math.max(20, 320 * (val / top)), 20, 10); if (val) g.fill();
         font(32); text(label, 885, y, v('--muted'), 130);
         y += 58;
       }

@@ -1,7 +1,7 @@
 // Service worker do TrueJam: é o que permite instalar como app no Android.
 // Estratégia "rede primeiro": sempre busca a versão nova no servidor (para nunca ficar
 // preso numa versão velha depois de um deploy). O cache só é usado quando está sem internet.
-const CACHE = 'truejam-v2';
+const CACHE = 'truejam-v3';
 const SHELL = ['/', '/style.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
