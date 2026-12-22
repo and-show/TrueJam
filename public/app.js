@@ -164,7 +164,10 @@
   const AVATARS = ['🎧', '🎸', '🥁', '🎹', '🎤', '🎷', '🎺', '🪕', '🦊', '🐼', '🐸', '🐙', '🦄', '🐯', '🐨', '🐵',
     '🦖', '🐧', '🦉', '🐝', '🦩', '🐳', '🦋', '🌵', '🍕', '🍩', '🍉', '🥑', '🌶️', '🔥', '⚡', '🌙', '⭐', '🌈', '👽', '🤖',
     '👻', '😎', '🤠'];
-  const AVATAR_COLORS = ['#b9cb63', '#ff8f45', '#e9d8a6', '#7fb8a4', '#f2c94c', '#e0785a', '#a3b8e0', '#d6a2c9', '#9fd3c7', '#f4a261'];
+  // Escolhidas pra serem as mais diferentes possíveis entre si, inclusive pra quem tem daltonismo (igual no servidor)
+  const AVATAR_COLORS = ['#cef375', '#ffa805', '#fed1bf', '#2f9f83', '#a59200', '#da71c4', '#75c8ec', '#8c97fe', '#a2faf8', '#a1c386'];
+  const OLD_COLORS = ['#b9cb63', '#ff8f45', '#e9d8a6', '#7fb8a4', '#f2c94c', '#e0785a', '#a3b8e0', '#d6a2c9', '#9fd3c7', '#f4a261']; // paleta antiga: quem já tinha cor fica com a equivalente
+  if (OLD_COLORS.includes(localStorage.getItem('tj:color'))) localStorage.setItem('tj:color', AVATAR_COLORS[OLD_COLORS.indexOf(localStorage.getItem('tj:color'))]);
   let profile = { avatar: localStorage.getItem('tj:avatar') || '', color: localStorage.getItem('tj:color') || '', img: localStorage.getItem('tj:avatarImg') || '' };
   if (!/^data:image\/(png|jpeg|webp);base64,/.test(profile.img)) profile.img = '';
   if (!AVATARS.includes(profile.avatar)) profile.avatar = '';

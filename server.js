@@ -372,7 +372,8 @@ function findItem(videoId) {
 // Rooms
 // ---------------------------------------------------------------------------
 
-const COLORS = ['#b9cb63', '#ff8f45', '#e9d8a6', '#7fb8a4', '#f2c94c', '#e0785a', '#a3b8e0', '#d6a2c9', '#9fd3c7', '#f4a261'];
+const COLORS = ['#cef375', '#ffa805', '#fed1bf', '#2f9f83', '#a59200', '#da71c4', '#75c8ec', '#8c97fe', '#a2faf8', '#a1c386'];
+const OLD_COLORS = ['#b9cb63', '#ff8f45', '#e9d8a6', '#7fb8a4', '#f2c94c', '#e0785a', '#a3b8e0', '#d6a2c9', '#9fd3c7', '#f4a261']; // paleta antiga (aba aberta desde antes)
 const rooms = new Map();
 const log = (...a) => console.log(new Date().toLocaleTimeString('pt-BR'), ...a);
 const uid = () => crypto.randomBytes(6).toString('hex');
@@ -1113,7 +1114,7 @@ app.post('/api/img', (req, res, next) => {
 // Perfil: um emoji (só desenhos de emoji, nada de texto) e uma das cores da paleta.
 const EMOJI_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F|\u200D){1,8}$/u;
 const cleanAvatar = (a) => (typeof a === 'string' && a.length <= 16 && EMOJI_RE.test(a) ? a : '');
-const cleanColor = (c) => (COLORS.includes(c) ? c : null);
+const cleanColor = (c) => (COLORS.includes(c) ? c : COLORS[OLD_COLORS.indexOf(c)] || null);
 
 function pickColor(room) {
   const used = new Set([...room.users.values()].map((u) => u.color));
