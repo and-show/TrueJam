@@ -60,6 +60,7 @@
       <a href="/" class="logo small">True<span>Jam</span></a>
       <div class="roominfo">
         Sala <b id="roomCode"></b>
+        <button id="roomSetBtn" class="room-set" type="button" title="Coroa, senha e travas da sala">⚙️</button>
         <button id="copyBtn" class="btn pill primary">Copiar convite</button>
       </div>
       <button id="tvBtn" class="btn pill tv-btn" type="button" title="Modo telão: tela cheia pra TV ou notebook na festa (T)">📺<span class="lbl"> Telão</span></button>
@@ -269,6 +270,45 @@
       </dl>
       <button id="keysClose" class="btn primary w100">Fechou</button>
     </div>
+  </div>
+
+  <!-- 👑 Configurações da sala -->
+  <div id="roomModal" class="modal" hidden>
+    <div class="sheet room-sheet" role="dialog" aria-labelledby="roomTitle">
+      <h2 id="roomTitle">Sala</h2>
+      <p id="roomOwner" class="room-owner"></p>
+      <div class="room-sec">
+        <div class="room-lbl">🔒 Senha</div>
+        <p id="pwStatus" class="room-note"></p>
+        <form id="pwForm" class="pw-row">
+          <input id="pwSet" class="field" type="text" maxlength="64" placeholder="Nova senha" autocomplete="off">
+          <button id="pwSave" class="btn">Pôr senha</button>
+        </form>
+        <button id="pwClear" type="button" class="btn pw-clear" hidden>🔓 Tirar a senha</button>
+      </div>
+      <div class="room-sec">
+        <div class="room-lbl">👑 Só quem tem a coroa pode…</div>
+        <label class="tog"><input type="checkbox" data-lock="player"><span>dar play, pausar e avançar a música</span></label>
+        <label class="tog"><input type="checkbox" data-lock="skip"><span>pular música <small>(e pula na hora, sem votação)</small></span></label>
+        <label class="tog"><input type="checkbox" data-lock="queue"><span>mexer na fila, no jogo e nos modos <small>(cada um ainda adiciona e tira as próprias músicas)</small></span></label>
+      </div>
+      <p id="roomHint" class="room-note"></p>
+      <button id="roomClose" class="btn primary w100">Fechar</button>
+    </div>
+  </div>
+
+  <!-- 🔒 Pedir a senha pra entrar -->
+  <div id="pwModal" class="modal" hidden>
+    <form id="pwJoinForm" class="sheet" role="dialog" aria-labelledby="pwTitle">
+      <h2 id="pwTitle">🔒 Essa sala tem senha</h2>
+      <p class="room-note">Pede a senha pra quem te convidou.</p>
+      <input id="pwJoin" class="field" type="password" maxlength="64" placeholder="Senha" autocomplete="off">
+      <p id="pwErr" class="pw-err" hidden></p>
+      <div class="pw-actions">
+        <a href="/" class="btn">Voltar</a>
+        <button class="btn primary">Entrar</button>
+      </div>
+    </form>
   </div>
 
   <!-- Perfil: emoji + cor -->

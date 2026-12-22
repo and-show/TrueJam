@@ -41,7 +41,11 @@
     gameScores: $('#gameScores'), gameStop: $('#gameStop'), gameCover: $('#gameCover'), gameCoverLeft: $('#gameCoverLeft'),
     gameGuessBtn: $('#gameGuessBtn'),
     nowBox: $('.now'), giftBtn: $('#giftBtn'), giftPop: $('#giftPop'),
-    similarBtn: $('#similarBtn'), keysBtn: $('#keysBtn'), wakeBtn: $('#wakeBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
+    similarBtn: $('#similarBtn'), keysBtn: $('#keysBtn'),
+    roomSetBtn: $('#roomSetBtn'), roomModal: $('#roomModal'), roomTitle: $('#roomTitle'), roomOwner: $('#roomOwner'),
+    pwStatus: $('#pwStatus'), pwForm: $('#pwForm'), pwSet: $('#pwSet'), pwSave: $('#pwSave'), pwClear: $('#pwClear'),
+    roomHint: $('#roomHint'), roomClose: $('#roomClose'),
+    pwModal: $('#pwModal'), pwJoinForm: $('#pwJoinForm'), pwJoin: $('#pwJoin'), pwErr: $('#pwErr'), wakeBtn: $('#wakeBtn'), keysModal: $('#keysModal'), keysClose: $('#keysClose'),
     timeoutBar: $('#timeoutBar'), kickBar: $('#kickBar'), kickText: $('#kickText'), kickLeft: $('#kickLeft'), kickBtn: $('#kickBtn'),
   };
 
@@ -294,11 +298,28 @@
 
   async function doJoin() {
     // Se o servidor reiniciou (nova versão, etc.), manda o que estava tocando para a sala voltar igual.
-    const restore = state && (state.current || state.queue.length)
+    const songs = state && (state.current || state.queue.length)
       ? { current: state.current, queue: state.queue, history: state.history, playing: state.playing, position: expectedPos(), fair: state.fair, radio: state.radio }
+      : {};
+    const savedPw = localStorage.getItem(pwKey()) || '';
+    const restore = state
+      ? { ...songs, room: { wasOwner: amOwner(), locks: state.settings?.locks, public: state.settings?.public, password: state.settings?.hasPassword ? savedPw || undefined : undefined } }
       : undefined;
-    const res = await emit('join', { roomId, name: myName, cid, avatar: profile.avatar, img: profile.img || undefined, color: profile.color || undefined, restore });
+    const password = joinPw || savedPw || undefined;
+    const token = localStorage.getItem(tokKey()) || undefined;
+    const res = await emit('join', {
+      roomId, name: myName, cid, avatar: profile.avatar, img: profile.img || undefined, color: profile.color || undefined,
+      restore, password, token, claim: localStorage.getItem(ownerKey()) === '1' || undefined,
+    });
+    if (res?.needPassword) {
+      if (token) localStorage.removeItem(tokKey()); // passe velho (trocaram a senha)
+      return askPassword(res.error, Boolean(password));
+    }
     if (!res || res.error) return toast(res?.error || 'Não deu para entrar na sala');
+    if (password) localStorage.setItem(pwKey(), password);
+    if (res.token) localStorage.setItem(tokKey(), res.token);
+    joinPw = '';
+    els.pwModal.hidden = true;
     me = res.me;
     sentStatus = null; // o servidor começa como "sync": manda o status real de novo
     els.messages.innerHTML = '';
@@ -307,6 +328,34 @@
     await syncClock();
     setState(res.state);
   }
+
+  // ---------------------------------------------------------------------------
+  // 🔒 Senha pra entrar
+  // ---------------------------------------------------------------------------
+  const pwKey = () => `tj:pw:${roomId}`;
+  const ownerKey = () => `tj:owner:${roomId}`;
+  const tokKey = () => `tj:tok:${roomId}`;
+  socket.on('roomToken', ({ room, token }) => {
+    if (room !== roomId) return;
+    if (token) localStorage.setItem(tokKey(), token);
+    else localStorage.removeItem(tokKey());
+  });
+  let joinPw = '';
+  function askPassword(msg, tried) {
+    if (tried) localStorage.removeItem(pwKey()); // a guardada não serve mais (trocaram a senha)
+    els.pwErr.textContent = msg || '';
+    els.pwErr.hidden = !tried;
+    els.pwModal.hidden = false;
+    els.pwJoin.value = '';
+    setTimeout(() => els.pwJoin.focus(), 50);
+  }
+  els.pwJoinForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = els.pwJoin.value.trim();
+    if (!v) return els.pwJoin.focus();
+    joinPw = v;
+    doJoin();
+  });
 
   let wasDisconnected = false;
   socket.on('connect', () => {
@@ -367,6 +416,7 @@
     renderQueue();
     renderKick();
     renderTv();
+    renderRoom();
     if (!els.usersPop.hidden) renderUsersPop();
     renderHistory();
     renderSkip();
@@ -1431,8 +1481,75 @@
   const avatar = (u) =>
     `<div class="avatar${me && u.id === me.id ? ' me' : ''}${u.avatar && !u.avatarImg ? ' emo' : ''}${u.avatarImg ? ' has-img' : ''}${timedOut(u) ? ' to' : ''}" style="background-color:${esc(u.color)}${u.avatarImg ? `;background-image:url('${esc(u.avatarImg)}')` : ''}">${esc(u.avatarImg ? initials(u.name) : u.avatar || initials(u.name))}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
 
+  // ---------------------------------------------------------------------------
+  // 👑 Coroa: configurações da sala
+  // ---------------------------------------------------------------------------
+  function amOwner() { return Boolean(me && users.find((u) => u.id === me.id)?.owner); }
+  const lockedForMe = (k) => Boolean(state?.settings?.locks?.[k] && state.settings.ownerHere && !amOwner());
+  function renderRoom() {
+    const s = state?.settings;
+    if (!s) return;
+    const mine = amOwner();
+    if (mine) localStorage.setItem(ownerKey(), '1');
+    else if (users.some((u) => u.owner)) localStorage.removeItem(ownerKey());
+    els.roomSetBtn.textContent = s.hasPassword ? '🔒' : '⚙️';
+    els.roomSetBtn.title = s.hasPassword ? 'Sala com senha: coroa, senha e travas' : 'Coroa, senha e travas da sala';
+    for (const k of ['player', 'skip', 'queue']) document.body.classList.toggle(`lock-${k}`, lockedForMe(k));
+    if (els.roomModal.hidden) return;
+    els.roomTitle.textContent = `Sala ${roomId}`;
+    els.roomOwner.innerHTML = s.owner
+      ? `👑 Coroa: <b>${esc(s.owner)}</b>${mine ? ' (você)' : s.ownerHere ? '' : ' <small>(fora da sala agora: as travas estão valendo só quando está na sala)</small>'}`
+      : '👑 Ninguém está com a coroa agora';
+    els.pwStatus.textContent = s.hasPassword ? 'A sala tem senha: quem chegar pelo link precisa dela.' : 'Sem senha: qualquer pessoa com o link entra.';
+    els.pwForm.hidden = !mine;
+    els.pwClear.hidden = !mine || !s.hasPassword;
+    els.pwSave.textContent = s.hasPassword ? 'Trocar' : 'Pôr senha';
+    els.roomModal.querySelectorAll('[data-lock]').forEach((cb) => {
+      cb.checked = Boolean(s.locks[cb.dataset.lock]);
+      cb.disabled = !mine;
+    });
+    els.roomHint.textContent = mine
+      ? 'Pra passar a coroa, abre a lista de pessoas e toca no 👑 ao lado do nome. Se você sair por mais de 10 minutos, a coroa passa pra quem está há mais tempo na sala.'
+      : 'Só quem tem a coroa muda essas opções.';
+  }
+  function openRoom() {
+    els.roomModal.hidden = false;
+    renderRoom();
+  }
+  const closeRoom = () => { els.roomModal.hidden = true; };
+  els.roomSetBtn.onclick = openRoom;
+  els.roomClose.onclick = closeRoom;
+  els.roomModal.addEventListener('click', (e) => { if (e.target === els.roomModal) closeRoom(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !els.roomModal.hidden) closeRoom(); });
+  els.pwForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const v = els.pwSet.value.trim();
+    if (!v) return els.pwSet.focus();
+    const r = await emit('roomSettings', { password: v });
+    if (!r || r.error) return toast(r?.error || 'Não deu agora');
+    localStorage.setItem(pwKey(), v);
+    els.pwSet.value = '';
+    toast('🔒 Senha salva. Manda ela junto com o convite!');
+  });
+  els.pwClear.onclick = async () => {
+    const r = await emit('roomSettings', { password: null });
+    if (!r || r.error) return toast(r?.error || 'Não deu agora');
+    localStorage.removeItem(pwKey());
+    toast('🔓 Sala sem senha');
+  };
+  els.roomModal.addEventListener('change', async (e) => {
+    const cb = e.target.closest('[data-lock]');
+    if (!cb) return;
+    const r = await emit('roomSettings', { locks: { [cb.dataset.lock]: cb.checked } });
+    if (!r || r.error) {
+      cb.checked = !cb.checked;
+      toast(r?.error || 'Não deu agora');
+    }
+  });
+
   function renderUsers(list) {
     users = list;
+    renderRoom();
     els.users.innerHTML = users.slice(0, 8).map(avatar).join('') +
       `<span class="users-count">${users.length} ${users.length === 1 ? 'pessoa' : 'pessoas'} na jam</span>`;
     els.users.title = users.map((u) => `${u.name}: ${stOf(u)[1]}`).join('\n');
@@ -1621,15 +1738,19 @@
     els.usersPop.innerHTML = `<div class="head">${head}</div>` + users.map((u) => `
       <div class="u${me && u.id === me.id ? ' mine' : ''}"${me && u.id === me.id ? ' data-editname title="Trocar meu nome"' : ''}>
         ${avatar(u)}
-        <span class="nm">${esc(u.name)}${me && u.id === me.id ? ' <small>(você)</small>' : ''}</span>
+        <span class="nm">${esc(u.name)}${u.owner ? ' <span class="crown" title="Tem a coroa da sala">👑</span>' : ''}${me && u.id === me.id ? ' <small>(você)</small>' : ''}</span>
         ${timedOut(u)
           ? `<span class="stx to">⏳ timeout ${fmt(Math.max(0, (u.timeoutUntil - serverNow()) / 1000))}</span>`
           : `<span class="stx"><i class="dot" data-s="${stOf(u)[0]}"></i>${esc(stOf(u)[1])}</span>`}
         ${me && u.id !== me.id && !timedOut(u) && !iAmTimedOut()
           ? `<button type="button" class="icon-btn sm kick-btn${state?.kick?.target === u.id && state.kick.voters.includes(me.id) ? ' voted' : ''}" data-kick="${esc(u.id)}" title="Votar timeout de 5 min para ${esc(u.name)}">⏳</button>`
           : ''}
+        ${me && u.id !== me.id && amOwner()
+          ? `<button type="button" class="icon-btn sm crown-btn" data-crown="${esc(u.id)}" data-name="${esc(u.name)}" title="Passar a coroa pra ${esc(u.name)}">👑</button>`
+          : ''}
       </div>`).join('') +
-      '<button type="button" class="edit-me" data-editme>✏️ Mudar nome, avatar e cor</button>';
+      '<button type="button" class="edit-me" data-editme>✏️ Mudar nome, avatar e cor</button>' +
+      '<button type="button" class="edit-me" data-roomset>⚙️ Coroa, senha e travas da sala</button>';
   }
 
   function toggleUsersPop(show = els.usersPop.hidden) {
@@ -1639,6 +1760,17 @@
   }
   els.users.addEventListener('click', () => toggleUsersPop());
   els.usersPop.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-roomset]')) {
+      toggleUsersPop(false);
+      return openRoom();
+    }
+    const cr = e.target.closest('[data-crown]');
+    if (cr) {
+      if (!confirm(`Passar a coroa 👑 pra ${cr.dataset.name}? Quem tem a coroa cuida da senha e das travas da sala.`)) return;
+      const r = await emit('giveCrown', { target: cr.dataset.crown });
+      if (!r || r.error) toast(r?.error || 'Não deu agora');
+      return;
+    }
     const k = e.target.closest('[data-kick]');
     if (k) {
       const r = await emit('kickVote', { target: k.dataset.kick });

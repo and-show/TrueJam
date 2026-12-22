@@ -383,6 +383,13 @@ function createRoom(id) {
     game: null, // jogo "adivinha a música" (ver startGame)
     reactBy: new Map(), // id da mensagem -> emoji -> (chave do aparelho -> nome) // chave -> até quando não dá pra abrir outra votação contra a pessoa
     emptySince: null,
+    // 👑 coroa (dono da sala): chave do aparelho de quem manda. null = ninguém (logo depois de reiniciar)
+    owner: null,
+    ownerName: '',
+    ownerAwaySince: 0,
+    password: null, // { salt, hash }
+    locks: { player: false, skip: false, queue: false },
+    public: false,
   };
   rooms.set(id, room);
   return room;
@@ -417,7 +424,53 @@ const timeoutUntil = (room, u) => {
 };
 const isTimedOut = (room, u) => timeoutUntil(room, u) > 0;
 const activeUsers = (room) => [...room.users.values()].filter((u) => !isTimedOut(room, u));
-const publicUser = (room, u) => ({ ...u, key: undefined, timeoutUntil: timeoutUntil(room, u) });
+const publicUser = (room, u) => ({ ...u, key: undefined, joinedAt: undefined, timeoutUntil: timeoutUntil(room, u), owner: Boolean(room.owner) && u.key === room.owner });
+
+// ---------------------------------------------------------------------------
+// 👑 Coroa: quem criou a sala pode pôr senha, travar o player/os pulos/a fila e passar a coroa.
+// Se quem tem a coroa some por CROWN_AWAY_MS, ela passa pra quem está há mais tempo na sala.
+// Enquanto quem tem a coroa está fora (ou de timeout), as travas não valem.
+// ---------------------------------------------------------------------------
+const CROWN_AWAY_MS = 10 * 60 * 1000;
+const LOCK_WHAT = { player: 'dar play, pausar ou avançar a música', skip: 'pular música', queue: 'mexer na fila e nos modos' };
+const ownerHere = (room) => (room.owner ? [...room.users.values()].find((u) => u.key === room.owner) || null : null);
+const ownerActive = (room) => {
+  const o = ownerHere(room);
+  return Boolean(o && !isTimedOut(room, o));
+};
+const cleanPw = (p) => (typeof p === 'string' ? p.trim().slice(0, 64) : '');
+// "Passe" de quem já está na sala: assinado pelo servidor, preso ao aparelho e à senha atual.
+// Sobrevive a reinícios (o segredo vem do ambiente), então ninguém fica trancado fora depois de um deploy;
+// trocar a senha invalida todos os passes.
+const TOKEN_SECRET = crypto.createHash('sha256')
+  .update('truejam-passe|' + (process.env.TOKEN_SECRET || YT_KEY || crypto.randomBytes(16).toString('hex'))).digest();
+const pwTag = (pw) => crypto.createHmac('sha256', TOKEN_SECRET).update('senha|' + pw).digest('hex');
+const hashPw = (pw, salt = crypto.randomBytes(16)) => ({ salt, hash: crypto.scryptSync(pw, salt, 32), tag: pwTag(pw) });
+const roomToken = (room, key) => (room.password
+  ? crypto.createHmac('sha256', TOKEN_SECRET).update(`${room.id}|${key}|${room.password.tag}`).digest('hex').slice(0, 40)
+  : '');
+function checkToken(room, key, token) {
+  const want = roomToken(room, key);
+  return Boolean(want) && typeof token === 'string' && token.length === want.length &&
+    crypto.timingSafeEqual(Buffer.from(token), Buffer.from(want));
+}
+function checkPw(room, pw) {
+  if (!room.password) return true;
+  const p = cleanPw(pw);
+  return Boolean(p) && crypto.timingSafeEqual(crypto.scryptSync(p, room.password.salt, 32), room.password.hash);
+}
+function setOwner(room, u) {
+  room.owner = u ? u.key : null;
+  room.ownerName = u ? u.name : '';
+  room.ownerAwaySince = u ? 0 : Date.now();
+}
+const settingsInfo = (room) => ({
+  owner: room.ownerName,
+  ownerHere: Boolean(ownerHere(room)),
+  locks: room.locks,
+  public: room.public,
+  hasPassword: Boolean(room.password),
+});
 // Maioria de quem pode votar (todo mundo menos o alvo e quem já está de timeout).
 const kickVoters = (room, k) => activeUsers(room).filter((u) => u.key !== k.targetKey);
 const kickNeeded = (room, k) => Math.floor(kickVoters(room, k).length / 2) + 1;
@@ -600,6 +653,7 @@ function publicState(room) {
     radio: room.radio,
     kick: kickInfo(room),
     game: gameInfo(room),
+    settings: settingsInfo(room),
     playing: room.playing,
     position: room.position,
     updatedAt: room.updatedAt,
@@ -955,6 +1009,17 @@ io.on('connection', (socket) => {
   const addLimit = rateLimiter(8, 10000);
   const reactLimit = rateLimiter(8, 3000);
   const similarLimit = rateLimiter(3, 60 * 1000);
+  const pwLimit = rateLimiter(6, 60 * 1000);
+  const settingsLimit = rateLimiter(12, 10 * 1000);
+  const isOwner = () => Boolean(room?.owner) && user?.key === room.owner;
+  // Trava ligada e quem tem a coroa está na sala: só ela pode.
+  const locked = (kind, cb) => {
+    if (!room.locks[kind] || isOwner() || !ownerActive(room)) return false;
+    const msg = `Só quem tem a coroa 👑 (${room.ownerName}) pode ${LOCK_WHAT[kind]} agora`;
+    if (typeof cb === 'function') reply(cb, { error: msg });
+    else socket.emit('notice', msg);
+    return true;
+  };
   const inRoom = (fn) => (data = {}, cb) => {
     if (!room || !user) {
       log('[aviso] comando de quem não está em sala', socket.id);
@@ -978,21 +1043,36 @@ io.on('connection', (socket) => {
   socket.on('join', (data = {}, cb) => {
     const roomId = String(data.roomId || '').toLowerCase();
     if (!/^[a-z0-9-]{3,32}$/.test(roomId)) return reply(cb, { error: 'Código de sala inválido' });
+    const key = /^[a-z0-9]{16,40}$/.test(data.cid) ? data.cid : socket.id;
+    const existing = rooms.get(roomId);
+    // 🔒 Sala com senha (quem tem a coroa entra direto)
+    if (existing?.password && existing.owner !== key && !checkToken(existing, key, data.token) && !checkPw(existing, data.password)) {
+      if (!pwLimit()) return reply(cb, { error: 'Muitas tentativas. Espera um minutinho.', needPassword: true });
+      return reply(cb, { error: data.password ? 'Senha errada 🔒' : 'Essa sala tem senha 🔒', needPassword: true });
+    }
     if (room) leave();
 
-    const existing = rooms.get(roomId);
     if (!existing && rooms.size >= MAX_ROOMS) return reply(cb, { error: 'O servidor está cheio agora. Tente de novo mais tarde.' });
     if (existing && existing.users.size >= MAX_USERS_PER_ROOM) return reply(cb, { error: 'Essa sala está lotada.' });
 
     room = existing || createRoom(roomId);
     room.emptySince = null;
+    // Servidor reiniciou: quem volta traz as configurações da sala (a coroa fica com quem tinha).
+    const rs = data.restore?.room && typeof data.restore.room === 'object' ? data.restore.room : null;
+    if (!existing && rs) {
+      room.locks = { player: rs.locks?.player === true, skip: rs.locks?.skip === true, queue: rs.locks?.queue === true };
+      room.public = rs.public === true;
+      if (cleanPw(rs.password)) room.password = hashPw(cleanPw(rs.password));
+      room.ownerAwaySince = Date.now();
+    }
     if (!room.current && !room.queue.length && data.restore && restoreRoom(room, data.restore)) {
       log(`[sala ${roomId}] restaurada depois de reinício (${room.queue.length + (room.current ? 1 : 0)} músicas)`);
     }
     user = {
       id: socket.id,
       name: [RADIO_NAME, ''].includes(clean(data.name, 24)) ? 'Anônimo' : clean(data.name, 24),
-      key: /^[a-z0-9]{16,40}$/.test(data.cid) ? data.cid : socket.id,
+      key,
+      joinedAt: Date.now(),
       avatar: cleanAvatar(data.avatar),
       avatarImg: storeAvatar(data.img),
       color: cleanColor(data.color) || pickColor(room),
@@ -1000,9 +1080,15 @@ io.on('connection', (socket) => {
     };
     room.users.set(socket.id, user);
     socket.join(roomId);
+    if (!existing && !rs) setOwner(room, user); // criou a sala: fica com a coroa
+    else if (!room.owner && (rs?.wasOwner === true || data.claim === true)) setOwner(room, user);
+    if (user.key === room.owner) {
+      room.ownerName = user.name;
+      room.ownerAwaySince = 0;
+    }
 
     log(`[sala ${roomId}] ${user.name} entrou (${room.users.size} na sala)`);
-    reply(cb, { ok: true, me: publicUser(room, user), chat: room.chat, state: publicState(room) });
+    reply(cb, { ok: true, me: publicUser(room, user), chat: room.chat, state: publicState(room), token: roomToken(room, user.key) });
     broadcastUsers(room);
     pushChat(room, { type: 'system', text: `${user.name} entrou na jam` });
     broadcastState(room); // atualiza quantos votos são precisos para pular
@@ -1088,12 +1174,14 @@ io.on('connection', (socket) => {
   }));
 
   socket.on('play', act(() => {
+    if (locked('player')) return;
     if (!room.current || room.playing) return;
     setPlayback(room, true, currentPos(room), START_DELAY.resume);
     broadcastState(room);
   }));
 
   socket.on('pause', act(() => {
+    if (locked('player')) return;
     if (!room.current || !room.playing) return;
     setPlayback(room, false, currentPos(room));
     broadcastState(room);
@@ -1109,6 +1197,7 @@ io.on('connection', (socket) => {
   };
 
   socket.on('game', act(({ action }, cb) => {
+    if (locked('queue', cb)) return;
     if (action === 'stop') {
       if (!room.game) return reply(cb, { error: 'Não tem jogo rolando' });
       endGame(room, `${user.name} parou`);
@@ -1121,7 +1210,7 @@ io.on('connection', (socket) => {
   }));
 
   socket.on('seek', act(({ time }) => {
-    if (gameBusy()) return;
+    if (gameBusy() || locked('player')) return;
     if (!room.current || !Number.isFinite(time)) return;
     let t = Math.max(0, time);
     if (room.current.duration) t = Math.min(t, room.current.duration);
@@ -1131,8 +1220,13 @@ io.on('connection', (socket) => {
 
   // Clicar de novo cancela o voto.
   socket.on('skip', act((_data, cb) => {
-    if (gameBusy(cb)) return;
+    if (gameBusy(cb) || locked('skip', cb)) return;
     if (!room.current) return reply(cb, { error: 'Nada tocando' });
+    if (room.locks.skip && isOwner()) { // pulo travado: quem tem a coroa pula direto
+      pushChat(room, { type: 'system', text: `👑 ${user.name} pulou “${room.current.title}”` });
+      startNext(room);
+      return reply(cb, { ok: true, skipped: true });
+    }
     if (room.skipVotes.has(socket.id)) {
       room.skipVotes.delete(socket.id);
       broadcastState(room);
@@ -1156,12 +1250,12 @@ io.on('connection', (socket) => {
   }));
 
   socket.on('playNow', act(({ uid: itemUid }, cb) => {
-    if (gameBusy(cb)) return;
+    if (gameBusy(cb) || locked('queue', cb) || locked('skip', cb)) return;
     const i = room.queue.findIndex((q) => q.uid === itemUid);
     if (i < 0) return reply(cb, { error: 'Essa música não está mais na fila' });
     const [item] = room.queue.splice(i, 1);
     room.queue.unshift(item);
-    if (!room.current || neededVotes(room) <= 1) {
+    if (!room.current || neededVotes(room) <= 1 || (room.locks.skip && isOwner())) {
       pushChat(room, { type: 'system', text: `${user.name} colocou “${item.title}” para tocar agora` });
       startNext(room);
       return reply(cb, { ok: true });
@@ -1181,6 +1275,7 @@ io.on('connection', (socket) => {
 
   // Arrastar para reordenar: move a música para a posição "to" da fila.
   socket.on('move', act(({ uid: itemUid, to }) => {
+    if (locked('queue')) return socket.emit('state', publicState(room)); // desfaz o arrasto na tela
     const i = room.queue.findIndex((q) => q.uid === itemUid);
     if (i < 0 || !Number.isInteger(to)) return;
     const [item] = room.queue.splice(i, 1);
@@ -1189,6 +1284,7 @@ io.on('connection', (socket) => {
   }));
 
   socket.on('moveNext', act(({ uid: itemUid }) => {
+    if (locked('queue')) return;
     const i = room.queue.findIndex((q) => q.uid === itemUid);
     if (i <= 0) return;
     const [item] = room.queue.splice(i, 1);
@@ -1197,6 +1293,7 @@ io.on('connection', (socket) => {
   }));
 
   socket.on('shuffle', act(() => {
+    if (locked('queue')) return;
     const q = room.queue;
     if (q.length < 2) return;
     for (let i = q.length - 1; i > 0; i--) {
@@ -1209,6 +1306,7 @@ io.on('connection', (socket) => {
 
   // Liga/desliga fila justa e rádio (vale para a sala toda).
   socket.on('setMode', act(({ fair, radio }, cb) => {
+    if (locked('queue', cb)) return;
     if (typeof fair === 'boolean' && fair !== room.fair) {
       room.fair = fair;
       if (fair) fairSort(room);
@@ -1224,6 +1322,44 @@ io.on('connection', (socket) => {
     // Sem nenhuma música tocada ainda, o rádio não tem no que se basear.
     reply(cb, { ok: true, noSeed: room.radio && !room.current && !room.history.length });
     if (room.radio && !room.queue.length) radioFill(room);
+  }));
+
+  // 👑 Configurações da sala (só quem tem a coroa)
+  socket.on('roomSettings', act(({ password, locks }, cb) => {
+    if (!isOwner()) return reply(cb, { error: 'Só quem tem a coroa 👑 muda as configurações da sala' });
+    if (!settingsLimit()) return reply(cb, { error: 'Calma! Muitas mudanças seguidas.' });
+    const msgs = [];
+    if (password !== undefined) {
+      const pw = password === null ? '' : cleanPw(password);
+      if (password !== null && !pw) return reply(cb, { error: 'Escreve uma senha' });
+      const had = Boolean(room.password);
+      room.password = pw ? hashPw(pw) : null;
+      for (const u of room.users.values()) io.to(u.id).emit('roomToken', { room: room.id, token: roomToken(room, u.key) });
+      if (pw || had) msgs.push(pw ? `🔒 ${user.name} ${had ? 'trocou a' : 'colocou'} senha na sala` : `🔓 ${user.name} tirou a senha da sala`);
+    }
+    if (locks && typeof locks === 'object') {
+      for (const k of Object.keys(LOCK_WHAT)) {
+        if (typeof locks[k] !== 'boolean' || locks[k] === room.locks[k]) continue;
+        room.locks[k] = locks[k];
+        msgs.push(locks[k]
+          ? `👑 ${user.name} travou: só quem tem a coroa pode ${LOCK_WHAT[k]}`
+          : `👑 ${user.name} liberou: todo mundo pode ${LOCK_WHAT[k]}`);
+      }
+    }
+    msgs.forEach((text) => pushChat(room, { type: 'system', text }));
+    broadcastState(room);
+    reply(cb, { ok: true });
+  }));
+
+  socket.on('giveCrown', act(({ target }, cb) => {
+    if (!isOwner()) return reply(cb, { error: 'Só quem tem a coroa 👑 pode passar ela' });
+    const t = room.users.get(target);
+    if (!t || t.key === user.key) return reply(cb, { error: 'Essa pessoa não está na sala' });
+    setOwner(room, t);
+    pushChat(room, { type: 'system', text: `👑 ${user.name} passou a coroa da sala pra ${t.name}` });
+    broadcastUsers(room);
+    broadcastState(room);
+    reply(cb, { ok: true });
   }));
 
   // Como cada pessoa está ouvindo: ok | sync | mute | blocked | error | idle
@@ -1269,6 +1405,7 @@ io.on('connection', (socket) => {
         user.name = nn;
         log(`[sala ${room.id}] ${old} agora é ${nn}`);
         pushChat(room, { type: 'system', text: `${old} agora é ${nn}` });
+        if (isOwner()) room.ownerName = nn;
       }
     }
     user.avatar = cleanAvatar(avatar);
@@ -1283,6 +1420,7 @@ io.on('connection', (socket) => {
   socket.on('remove', act(({ uid: itemUid }, cb) => {
     const i = room.queue.findIndex((q) => q.uid === itemUid);
     if (i < 0) return reply(cb, { error: 'Essa música já saiu da fila' });
+    if (room.queue[i].addedBy !== user.name && locked('queue', cb)) return; // as próprias sempre pode tirar
     const [item] = room.queue.splice(i, 1);
     const now = Date.now();
     for (const [k, v] of room.removed) if (now - v.at > UNDO_MS) room.removed.delete(k);
@@ -1296,6 +1434,7 @@ io.on('connection', (socket) => {
   socket.on('undoRemove', act(({ uid: itemUid }, cb) => {
     const r = room.removed.get(itemUid);
     if (!r || Date.now() - r.at > UNDO_MS) return reply(cb, { error: 'Não dá mais para desfazer' });
+    if (r.item.addedBy !== user.name && locked('queue', cb)) return;
     if (room.queue.length >= MAX_QUEUE) return reply(cb, { error: 'A fila está cheia' });
     room.removed.delete(itemUid);
     room.queue.splice(Math.min(r.index, room.queue.length), 0, r.item);
@@ -1437,6 +1576,10 @@ io.on('connection', (socket) => {
     const r = room;
     r.users.delete(socket.id);
     r.skipVotes.delete(socket.id);
+    if (user.key === r.owner && !ownerHere(r)) {
+      r.ownerAwaySince = Date.now();
+      if (r.users.size) broadcastState(r); // as travas param de valer enquanto está fora
+    }
     socket.leave(r.id);
     if (r.kick) {
       r.kick.votes.delete(socket.id);
@@ -1477,6 +1620,21 @@ setInterval(() => {
     if (r.emptySince && now - r.emptySince > 30 * 60 * 1000) { endKick(r); endGame(r); rooms.delete(id); }
   }
 }, 60 * 1000);
+
+// 👑 Quem tem a coroa sumiu há muito tempo: passa pra quem está há mais tempo na sala.
+setInterval(() => {
+  const now = Date.now();
+  for (const r of rooms.values()) {
+    if (!r.users.size || ownerHere(r) || !r.ownerAwaySince || now - r.ownerAwaySince < CROWN_AWAY_MS) continue;
+    const next = [...r.users.values()].filter((u) => !isTimedOut(r, u)).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+    if (!next) continue;
+    const old = r.ownerName;
+    setOwner(r, next);
+    pushChat(r, { type: 'system', text: `👑 ${next.name} ficou com a coroa da sala${old ? ` (${old} saiu faz um tempo)` : ''}` });
+    broadcastUsers(r);
+    broadcastState(r);
+  }
+}, 15 * 1000);
 
 server.listen(PORT, () => {
   console.log(`🎧 TrueJam rodando em http://localhost:${PORT}`);
