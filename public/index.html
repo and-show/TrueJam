@@ -282,7 +282,13 @@
       <label id="profileNameRow" class="profile-name" hidden>Seu nome
         <input id="profileNameInput" class="field" maxlength="24" placeholder="Como te chamam?" autocomplete="nickname">
       </label>
-      <div class="pick-label">Emoji</div>
+      <div class="pick-label">Foto</div>
+      <div class="photo-row">
+        <button id="photoPick" class="btn photo-btn" type="button">📷 Escolher foto</button>
+        <button id="photoRemove" class="btn photo-btn ghost" type="button" hidden>Tirar foto</button>
+        <input id="photoInput" type="file" accept="image/*" hidden>
+      </div>
+      <div class="pick-label">Ou um emoji</div>
       <div id="emojiGrid" class="emoji-grid"></div>
       <div class="pick-label">Cor</div>
       <div id="colorGrid" class="color-grid"></div>

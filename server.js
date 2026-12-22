@@ -209,6 +209,12 @@ app.get('/room/:id', (req, res) => res.type('html').send(renderIndex(req, String
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/api/config', (_req, res) => res.json({ search: Boolean(YT_KEY) }));
 
+app.get('/api/avatar/:file', (req, res) => {
+  const img = avatarImgs.get(String(req.params.file).split('.')[0]);
+  if (!img) return res.status(404).end();
+  res.set({ 'Content-Type': img.type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' }).send(img.buf);
+});
+
 // QR code com o link da sala (modo telão). Gerado aqui mesmo: o link não vai pra nenhum site de fora.
 app.get('/api/qr', async (req, res) => {
   const id = String(req.query.room || '').toLowerCase();
@@ -865,6 +871,35 @@ async function importPlaylist(room, user, listId, next) {
 
 const REACTIONS = ['🔥', '😂', '❤️', '👏', '😮', '🎉'];
 
+// Foto de avatar: o navegador já manda recortada e pequena (128x128). Aqui só confere que é
+// mesmo uma imagem (pelos primeiros bytes, não pelo que o cliente diz), guarda na memória e
+// devolve um endereço. Assim a foto não vai junto em cada atualização da sala, e o navegador
+// guarda em cache. Se o servidor reiniciar, cada um manda a sua de novo ao reconectar.
+const AVATAR_MAX_BYTES = 60 * 1024;
+const AVATAR_MAX_COUNT = 1000;
+const avatarImgs = new Map(); // id -> { type, buf }
+function imageType(buf) {
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return ['image/jpeg', 'jpg'];
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return ['image/png', 'png'];
+  if (buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return ['image/webp', 'webp'];
+  return null;
+}
+// Recebe "data:image/...;base64,..." e devolve "/api/avatar/<id>.<ext>" ('' se não for imagem válida)
+function storeAvatar(dataUrl) {
+  if (typeof dataUrl !== 'string' || dataUrl.length > AVATAR_MAX_BYTES * 1.4) return '';
+  const m = dataUrl.match(/^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return '';
+  const buf = Buffer.from(m[1], 'base64');
+  const t = buf.length <= AVATAR_MAX_BYTES && imageType(buf);
+  if (!t) return '';
+  const id = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 20);
+  if (!avatarImgs.has(id)) {
+    avatarImgs.set(id, { type: t[0], buf });
+    if (avatarImgs.size > AVATAR_MAX_COUNT) avatarImgs.delete(avatarImgs.keys().next().value); // tira a mais antiga
+  }
+  return `/api/avatar/${id}.${t[1]}`;
+}
+
 // Perfil: um emoji (só desenhos de emoji, nada de texto) e uma das cores da paleta.
 const EMOJI_RE = /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F|\u200D){1,8}$/u;
 const cleanAvatar = (a) => (typeof a === 'string' && a.length <= 16 && EMOJI_RE.test(a) ? a : '');
@@ -926,6 +961,7 @@ io.on('connection', (socket) => {
       name: [RADIO_NAME, ''].includes(clean(data.name, 24)) ? 'Anônimo' : clean(data.name, 24),
       key: /^[a-z0-9]{16,40}$/.test(data.cid) ? data.cid : socket.id,
       avatar: cleanAvatar(data.avatar),
+      avatarImg: storeAvatar(data.img),
       color: cleanColor(data.color) || pickColor(room),
       status: 'sync',
     };
@@ -1132,13 +1168,21 @@ io.on('connection', (socket) => {
 
   socket.on('react', act(({ emoji }) => {
     if (!REACTIONS.includes(emoji) || !reactLimit()) return;
-    io.to(room.id).emit('react', { emoji, name: user.name, color: user.color, avatar: user.avatar });
+    io.to(room.id).emit('react', { emoji, name: user.name, color: user.color, avatar: user.avatar, avatarImg: user.avatarImg });
   }));
 
   const profileLimit = rateLimiter(6, 10000);
   const renameLimit = rateLimiter(3, 60000);
-  socket.on('profile', act(({ avatar, color, name }, cb) => {
+  socket.on('profile', act(({ avatar, color, name, img }, cb) => {
     if (!profileLimit()) return reply(cb, { error: 'Calma, espera uns segundos para trocar de novo' });
+    // img: imagem nova (data URL), '' tira a foto, ausente = não mexe
+    let newImg = user.avatarImg;
+    if (img === '' || img === null) newImg = '';
+    else if (img !== undefined) {
+      newImg = storeAvatar(img);
+      if (!newImg) return reply(cb, { error: 'Essa imagem não deu. Tenta uma foto JPG ou PNG.' });
+    }
+    user.avatarImg = newImg;
     // Trocar o nick sem sair da sala (o nome some de "undefined" = não mexe)
     if (name !== undefined) {
       const nn = clean(name, 24);
@@ -1296,7 +1340,7 @@ io.on('connection', (socket) => {
     // ↩ resposta: guarda um pedacinho da mensagem original pra mostrar em cima
     const q = replyTo && room.chat.find((m) => m.id === replyTo && m.type === 'user');
     pushChat(room, {
-      type: 'user', name: user.name, color: user.color, avatar: user.avatar, text: t,
+      type: 'user', name: user.name, color: user.color, avatar: user.avatar, avatarImg: user.avatarImg, text: t,
       ...(q && { reply: { id: q.id, name: q.name, text: q.text.slice(0, 90) } }),
     });
   }));

@@ -765,3 +765,16 @@ body.tv .ambient { display: block; }
 #queue .item.mystery img { opacity: .55; }
 #queue .item.mystery .item-title { color: var(--muted); font-style: italic; }
 body.game-on .msg.add-msg { filter: blur(5px); user-select: none; }
+
+/* ---------- foto de avatar ---------- */
+.avatar.has-img { background-size: cover; background-position: center; color: transparent; }
+.avatar.pick.has-img { border-style: solid; border-color: var(--bg); box-shadow: 0 0 0 2px var(--line2); }
+.photo-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.photo-btn { padding: 8px 14px; font-size: 13.5px; }
+.photo-btn.ghost { background: transparent; color: var(--muted); }
+.emoji-grid.dim { opacity: .45; }
+.emoji-grid.dim:hover { opacity: 1; }
+.mini-av {
+  display: inline-block; width: 18px; height: 18px; border-radius: 50%; vertical-align: -4px; margin-right: 5px;
+  background-size: cover; background-position: center; background-color: var(--panel2);
+}

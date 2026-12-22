@@ -32,6 +32,7 @@
     landingAvatar: $('#landingAvatar'), profileModal: $('#profileModal'), profilePreview: $('#profilePreview'),
     profileName: $('#profileName'), emojiGrid: $('#emojiGrid'), colorGrid: $('#colorGrid'),
     profileCancel: $('#profileCancel'), profileSave: $('#profileSave'),
+    photoPick: $('#photoPick'), photoRemove: $('#photoRemove'), photoInput: $('#photoInput'),
     profileNameRow: $('#profileNameRow'), profileNameInput: $('#profileNameInput'),
     replyBar: $('#replyBar'), replyText: $('#replyText'), replyCancel: $('#replyCancel'), mentionPop: $('#mentionPop'),
     tvBtn: $('#tvBtn'), tvSide: $('#tvSide'), tvExit: $('#tvExit'), tvQr: $('#tvQr'), tvLink: $('#tvLink'),
@@ -151,7 +152,8 @@
     '🦖', '🐧', '🦉', '🐝', '🦩', '🐳', '🦋', '🌵', '🍕', '🍩', '🍉', '🥑', '🌶️', '🔥', '⚡', '🌙', '⭐', '🌈', '👽', '🤖',
     '👻', '😎', '🤠'];
   const AVATAR_COLORS = ['#b9cb63', '#ff8f45', '#e9d8a6', '#7fb8a4', '#f2c94c', '#e0785a', '#a3b8e0', '#d6a2c9', '#9fd3c7', '#f4a261'];
-  let profile = { avatar: localStorage.getItem('tj:avatar') || '', color: localStorage.getItem('tj:color') || '' };
+  let profile = { avatar: localStorage.getItem('tj:avatar') || '', color: localStorage.getItem('tj:color') || '', img: localStorage.getItem('tj:avatarImg') || '' };
+  if (!/^data:image\/(png|jpeg|webp);base64,/.test(profile.img)) profile.img = '';
   if (!AVATARS.includes(profile.avatar)) profile.avatar = '';
   if (!AVATAR_COLORS.includes(profile.color)) profile.color = '';
   const initials = (name) => (name || '').trim().slice(0, 2).toUpperCase() || '?';
@@ -289,7 +291,7 @@
     const restore = state && (state.current || state.queue.length)
       ? { current: state.current, queue: state.queue, history: state.history, playing: state.playing, position: expectedPos(), fair: state.fair, radio: state.radio }
       : undefined;
-    const res = await emit('join', { roomId, name: myName, cid, avatar: profile.avatar, color: profile.color || undefined, restore });
+    const res = await emit('join', { roomId, name: myName, cid, avatar: profile.avatar, img: profile.img || undefined, color: profile.color || undefined, restore });
     if (!res || res.error) return toast(res?.error || 'Não deu para entrar na sala');
     me = res.me;
     sentStatus = null; // o servidor começa como "sync": manda o status real de novo
@@ -791,7 +793,7 @@
     if (b) socket.emit('react', { emoji: b.dataset.emoji });
   });
 
-  function showReaction({ emoji, name, color, avatar }) {
+  function showReaction({ emoji, name, color, avatar, avatarImg }) {
     if (els.app.hidden || els.reactLayer.childElementCount > 40) return;
     const layer = els.reactLayer;
     const el = document.createElement('div');
@@ -804,8 +806,14 @@
     e.textContent = emoji;
     const n = document.createElement('span');
     n.className = 'n';
-    n.textContent = avatar ? `${avatar} ${name}` : name;
+    n.textContent = avatar && !avatarImg ? `${avatar} ${name}` : name;
     n.style.color = color;
+    if (avatarImg) {
+      const ph = document.createElement('span');
+      ph.className = 'mini-av';
+      ph.style.backgroundImage = `url("${avatarImg}")`;
+      n.prepend(ph);
+    }
     el.append(e, n);
     layer.appendChild(el);
     el.addEventListener('animationend', () => el.remove());
@@ -1360,7 +1368,7 @@
   const stOf = (u) => STATUS[u.status] || STATUS.sync;
   const timedOut = (u) => (u.timeoutUntil || 0) > serverNow();
   const avatar = (u) =>
-    `<div class="avatar${me && u.id === me.id ? ' me' : ''}${u.avatar ? ' emo' : ''}${timedOut(u) ? ' to' : ''}" style="background:${esc(u.color)}">${esc(u.avatar || initials(u.name))}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
+    `<div class="avatar${me && u.id === me.id ? ' me' : ''}${u.avatar && !u.avatarImg ? ' emo' : ''}${u.avatarImg ? ' has-img' : ''}${timedOut(u) ? ' to' : ''}" style="background-color:${esc(u.color)}${u.avatarImg ? `;background-image:url('${esc(u.avatarImg)}')` : ''}">${esc(u.avatarImg ? initials(u.name) : u.avatar || initials(u.name))}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
 
   function renderUsers(list) {
     users = list;
@@ -1559,17 +1567,19 @@
   // ---------------------------------------------------------------------------
   let draft = null;
 
-  function paintAvatar(el, av, color, name) {
-    el.classList.toggle('emo', Boolean(av));
-    el.textContent = av || initials(name);
-    el.style.background = color || 'var(--line2)';
+  function paintAvatar(el, av, color, name, img) {
+    el.classList.toggle('emo', Boolean(av) && !img);
+    el.classList.toggle('has-img', Boolean(img));
+    el.textContent = img ? initials(name) : av || initials(name);
+    el.style.backgroundColor = color || 'var(--line2)';
+    el.style.backgroundImage = img ? `url("${img}")` : 'none';
   }
-  function paintLanding() { paintAvatar(els.landingAvatar, profile.avatar, profile.color, els.nameInput.value); }
+  function paintLanding() { paintAvatar(els.landingAvatar, profile.avatar, profile.color, els.nameInput.value, profile.img); }
   const inRoom = () => Boolean(joined && me);
   const profileName = () => (inRoom() ? els.profileNameInput.value.trim() || me.name : els.nameInput.value.trim());
 
   function openProfile(focusName) {
-    draft = { avatar: me ? me.avatar || '' : profile.avatar, color: me?.color || profile.color };
+    draft = { avatar: me ? me.avatar || '' : profile.avatar, color: me?.color || profile.color, img: profile.img };
     // Na sala dá pra trocar o nick aqui mesmo; na tela inicial o nome fica no campo de lá.
     els.profileNameRow.hidden = !inRoom();
     if (inRoom()) els.profileNameInput.value = me.name;
@@ -1589,13 +1599,54 @@
       AVATARS.map((e) => `<button type="button" data-emo="${e}" aria-pressed="${draft.avatar === e}">${e}</button>`).join('');
     els.colorGrid.innerHTML = AVATAR_COLORS.map((c) =>
       `<button type="button" data-color="${c}" style="background:${c}" aria-pressed="${draft.color === c}" aria-label="Cor ${c}"></button>`).join('');
-    paintAvatar(els.profilePreview, draft.avatar, draft.color, name);
+    paintAvatar(els.profilePreview, draft.avatar, draft.color, name, draft.img);
+    els.photoRemove.hidden = !draft.img;
+    els.photoPick.textContent = draft.img ? '📷 Trocar foto' : '📷 Escolher foto';
+    els.emojiGrid.classList.toggle('dim', Boolean(draft.img));
   }
+
+  // Foto: recorta o centro num quadrado e reduz pra 128x128 aqui mesmo (fica ~10 KB)
+  async function shrinkPhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      if (!side) throw new Error('vazia');
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 128;
+      const ctx = cv.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 128, 128);
+      for (const q of [0.85, 0.7, 0.5]) {
+        let out = cv.toDataURL('image/webp', q);
+        if (!out.startsWith('data:image/webp')) out = cv.toDataURL('image/jpeg', q); // Safari antigo não gera webp
+        if (out.length < 55000) return out;
+      }
+      throw new Error('grande');
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  els.photoPick.onclick = () => els.photoInput.click();
+  els.photoInput.addEventListener('change', async () => {
+    const f = els.photoInput.files[0];
+    els.photoInput.value = '';
+    if (!f) return;
+    if (!f.type.startsWith('image/')) return toast('Escolhe uma imagem 🙂');
+    try {
+      draft.img = await shrinkPhoto(f);
+      renderPicker();
+    } catch {
+      toast('Não consegui abrir essa imagem. Tenta outra (JPG ou PNG).');
+    }
+  });
+  els.photoRemove.onclick = () => { draft.img = ''; renderPicker(); };
 
   els.emojiGrid.addEventListener('click', (e) => {
     const b = e.target.closest('[data-emo]');
     if (!b) return;
     draft.avatar = b.dataset.emo;
+    draft.img = '';
     renderPicker();
   });
   els.colorGrid.addEventListener('click', (e) => {
@@ -1607,14 +1658,15 @@
   els.profileSave.onclick = async () => {
     const newName = inRoom() ? els.profileNameInput.value.trim() : null;
     if (newName === '') { els.profileNameInput.focus(); return toast('O nome não pode ficar vazio'); }
-    profile = { avatar: draft.avatar, color: draft.color || '' };
+    profile = { avatar: draft.avatar, color: draft.color || '', img: draft.img || '' };
     localStorage.setItem('tj:avatar', profile.avatar);
     localStorage.setItem('tj:color', profile.color);
+    try { localStorage.setItem('tj:avatarImg', profile.img); } catch { toast('Não deu pra guardar a foto neste aparelho'); }
     closeProfile();
     paintLanding();
     if (!joined || !me) return;
     const renamed = newName && newName !== me.name;
-    const r = await emit('profile', { ...profile, name: newName });
+    const r = await emit('profile', { avatar: profile.avatar, color: profile.color, img: profile.img, name: newName });
     if (!r || r.error) return toast(r?.error || 'Não deu para salvar agora');
     me = r.me;
     myName = me.name; // reconectando, entra com o nome novo
@@ -1768,7 +1820,7 @@
       div.dataset.id = m.id;
       div.innerHTML =
         (m.reply ? `<div class="quote" data-jump="${esc(m.reply.id)}" title="Ver a mensagem original">↩ <b>${esc(m.reply.name)}</b> ${esc(m.reply.text)}</div>` : '') +
-        `<span class="who" style="color:${esc(m.color)}">${m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>` +
+        `<span class="who" style="color:${esc(m.color)}">${m.avatarImg ? `<span class="mini-av" style="background-image:url('${esc(m.avatarImg)}')"></span>` : m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>` +
         `<span class="txt">${withMentions(m.text)}</span><span class="at">${time}</span>` +
         '<div class="mreacts" hidden></div>' +
         `<div class="mtools"><button type="button" data-reply title="Responder">↩</button>${CHAT_REACTS.map((e) => `<button type="button" data-mreact="${e}" title="Reagir com ${e}">${e}</button>`).join('')}</div>`;
