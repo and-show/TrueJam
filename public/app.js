@@ -2346,9 +2346,18 @@
   // No celular o chat fica embaixo do vídeo: rola até ele aparecer inteiro
   const mtabs = document.querySelector('.mtabs');
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let chatCheck = 0;
   function showChat(jump) {
-    if (isMobile()) mtabs.scrollIntoView({ block: 'start', behavior: jump || calm.matches ? 'auto' : 'smooth' });
+    if (!isMobile()) return;
+    mtabs.scrollIntoView({ block: 'start', behavior: jump || calm.matches ? 'auto' : 'smooth' });
+    // celular ocupado (vídeo carregando) às vezes larga a rolagem suave no meio: aí vai direto
+    clearTimeout(chatCheck);
+    chatCheck = setTimeout(() => {
+      if (activeTab === 'chat' && Math.abs(mtabs.getBoundingClientRect().top) > 100) mtabs.scrollIntoView({ block: 'start' });
+    }, 800);
   }
+  // a pessoa rolou sozinha? não puxa a tela dela de volta
+  ['touchstart', 'wheel'].forEach((ev) => window.addEventListener(ev, () => clearTimeout(chatCheck), { passive: true }));
   // Com o teclado aberto sobra pouca tela: o chat encolhe pra caber em cima dele
   const vv = window.visualViewport;
   let keyboardOpen = false;
