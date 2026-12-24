@@ -592,7 +592,22 @@ body.has-mini .app { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
   .card, .mini, .modal { backdrop-filter: none; }
   .lyrics { backdrop-filter: none; background: rgb(15 8 8 / .93); }
   .mini { background: var(--s1); }
-  .chat { position: static; height: min(70vh, 560px); min-height: 360px; }
+  /* Chat no celular: abas no topo, conversa ocupando o resto da tela e o campo de escrever sempre à vista.
+     --pe é o espaço da barrinha do player embaixo (some quando não tem música ou com o teclado aberto). */
+  .layout { gap: 12px; }
+  .mtabs { scroll-margin-top: calc(8px + env(safe-area-inset-top)); }
+  .chat {
+    --pe: calc(92px + env(safe-area-inset-bottom)); position: static; min-height: 150px;
+    height: calc(100vh - 78px - env(safe-area-inset-top) - var(--pe)); height: calc(100svh - 78px - env(safe-area-inset-top) - var(--pe));
+  }
+  body:has(#emptyPlayer:not([hidden])) .chat { --pe: calc(20px + env(safe-area-inset-bottom)); }
+  .chat > .panel-head { display: none; } /* a aba já diz "Chat" */
+  .chat .messages { padding-top: 30px; } /* espaço pros botões de reagir da primeira mensagem */
+  body:has(.layout[data-tab="chat"]) .toast { bottom: auto; top: calc(72px + env(safe-area-inset-top)); } /* não tampa o campo */
+  body:not(.teclado):has(.layout[data-tab="chat"]):has(#emptyPlayer[hidden]) .app { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+  body.teclado .mini { display: none; }
+  body.teclado .app { padding-bottom: calc(100vh - var(--vvh) + 12px); }
+  body.teclado .chat { min-height: 0; height: calc(var(--vvh) - 86px - env(safe-area-inset-top)); }
   .users-wrap { margin-left: 0; }
   .mtabs {
     display: flex; gap: 4px; padding: 4px;

@@ -353,6 +353,14 @@
     }).catch(() => {});
   }
 
+  function showHistory(list) {
+    els.messages.innerHTML = '';
+    msgById.clear();
+    chatLive = false; // o histórico aparece pronto; só mensagem nova entra animada
+    list.forEach((m) => addChat(m));
+    chatLive = true;
+  }
+
   async function doJoin() {
     // Se o servidor reiniciou (nova versão, etc.), manda o que estava tocando para a sala voltar igual.
     const songs = state && (state.current || state.queue.length)
@@ -365,7 +373,12 @@
     const password = joinPw || savedPw || undefined;
     const token = localStorage.getItem(tokKey()) || undefined;
     let before = 0;
-    const join = (data) => new Promise((done) => socket.emit('join', data, (r) => { before = stateCount; done(r); }));
+    const join = (data) => new Promise((done) => socket.emit('join', data, (r) => {
+      before = stateCount;
+      // já aqui, na hora: mensagem que chegar logo em seguida entra embaixo do histórico em vez de ser apagada com ele
+      if (r?.chat) { me = r.me; showHistory(r.chat); }
+      done(r);
+    }));
     const res = await join({
       roomId, name: myName, cid, avatar: profile.avatar, img: profile.img || undefined, autoImg: petAuto() || undefined, color: profile.color || undefined,
       restore, password, token, claim: localStorage.getItem(ownerKey()) === '1' || undefined,
@@ -380,14 +393,8 @@
     joinPw = '';
     els.pwModal.hidden = true;
     noteJam();
-    me = res.me;
     if (petAuto() && isPet(me.avatarImg) && me.avatarImg !== profile.img) { setAutoPet(me.avatarImg); paintLanding(); }
     sentStatus = null; // o servidor começa como "sync": manda o status real de novo
-    els.messages.innerHTML = '';
-    msgById.clear();
-    chatLive = false; // o histórico aparece pronto; só mensagem nova entra animada
-    res.chat.forEach((m) => addChat(m));
-    chatLive = true;
     await syncClock();
     // se a sala mudou enquanto o relógio era acertado, o estado que veio na entrada já está velho
     setState(stateCount === before ? res.state : state);
@@ -1944,7 +1951,9 @@
     els.gameBtn.textContent = g ? '🎮 Parar jogo' : '🎮 Jogo';
     els.gameBtn.classList.toggle('on', Boolean(g));
     document.body.classList.toggle('game-on', Boolean(g));
-    if (!wasTimedOut) els.chatInput.placeholder = mystery() ? 'Chuta o nome da música… 🎮' : 'Manda uma mensagem… (@ chama alguém)';
+    if (!wasTimedOut) els.chatInput.placeholder = isMobile()
+      ? (mystery() ? 'Chuta a música… 🎮' : 'Mensagem…')
+      : (mystery() ? 'Chuta o nome da música… 🎮' : 'Manda uma mensagem… (@ chama alguém)');
     if (!g) { gameKey = ''; return; }
     const key = JSON.stringify([g.round, g.phase, g.scores, g.reveal]);
     if (key !== gameKey) {
@@ -2331,8 +2340,34 @@
       unread = 0;
       els.chatBadge.hidden = true;
       els.messages.scrollTop = els.messages.scrollHeight;
+      showChat();
     }
   }
+  // No celular o chat fica embaixo do vídeo: rola até ele aparecer inteiro
+  const mtabs = document.querySelector('.mtabs');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  function showChat(jump) {
+    if (isMobile()) mtabs.scrollIntoView({ block: 'start', behavior: jump || calm.matches ? 'auto' : 'smooth' });
+  }
+  // Com o teclado aberto sobra pouca tela: o chat encolhe pra caber em cima dele
+  const vv = window.visualViewport;
+  let keyboardOpen = false;
+  function fitKeyboard() {
+    const h = vv.height * vv.scale; // o zoom da pessoa não conta como teclado
+    const open = isMobile() && document.documentElement.clientHeight - h > 120;
+    document.documentElement.style.setProperty('--vvh', `${Math.round(h)}px`);
+    const was = keyboardOpen;
+    document.body.classList.toggle('teclado', open);
+    keyboardOpen = open;
+    if (activeTab === 'chat' && (open ? document.activeElement === els.chatInput : was)) showChat(true);
+  }
+  vv?.addEventListener('resize', fitKeyboard);
+  // Mudou de tamanho (teclado, girar a tela)? Quem estava vendo a última mensagem continua vendo
+  let chatAtEnd = true;
+  els.messages.addEventListener('scroll', () => { chatAtEnd = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 60; }, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(() => { if (chatAtEnd) els.messages.scrollTop = els.messages.scrollHeight; }).observe(els.messages);
+  // Tocar em Enviar não fecha o teclado
+  els.chatForm.querySelector('[type="submit"]').addEventListener('mousedown', (e) => e.preventDefault());
   document.querySelectorAll('.mtab').forEach((b) => { b.onclick = () => setTab(b.dataset.tab); });
 
   // ---- chat turbinado: responder, reagir e @menção ----
