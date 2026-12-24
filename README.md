@@ -1,5 +1,7 @@
 # 🎧 TrueJam
 
+[![Testes](https://github.com/and-show/TrueJam/actions/workflows/testes.yml/badge.svg)](https://github.com/and-show/TrueJam/actions/workflows/testes.yml)
+
 Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma Jam do Spotify.
 
 Visual em preto e vermelho, com brilho da capa da música atrás do vídeo (no PC), equalizador animado na música que está tocando, fila que desliza quando muda, explosão de emojis nas reações e confete. As animações ficam em `public/fx.js` e no fim do `style.css`; quem liga "menos movimento" no aparelho vê tudo parado.
@@ -90,7 +92,7 @@ A cota grátis (10.000 unidades por dia) dá cerca de 100 buscas. Adicionar um v
 
 ## Publicado no Render
 
-O `render.yaml` já descreve o serviço (plano grátis, região Virginia). Para criar: **New + → Blueprint**, escolha este repositório e preencha `YOUTUBE_API_KEY`. Cada push na `main` publica uma versão nova sozinho.
+O `render.yaml` já descreve o serviço (plano grátis, região Virginia). Para criar: **New + → Blueprint**, escolha este repositório e preencha `YOUTUBE_API_KEY`. Pra publicar uma versão nova: **Manual Deploy → Deploy latest commit** (reinicia o servidor, então avise quem estiver ouvindo).
 
 No plano grátis, depois de 15 minutos sem ninguém o servidor dorme, e o primeiro acesso demora cerca de 1 minuto.
 
@@ -104,7 +106,19 @@ No plano grátis, depois de 15 minutos sem ninguém o servidor dorme, e o primei
 - **✨ Tocar parecidas**: o ✨ ao lado da música que está tocando (e nas abas Tocadas e Favoritas) põe no fim da fila 5 músicas do mesmo artista/estilo, sem repetir o que já tocou nem outra versão da mesma música (ao vivo, tradução, karaokê…). Até 3 pedidos por minuto por pessoa. Precisa da busca ligada (chave da API).
 - **☀️ Tela ligada**: o botão ☀️ nos controles impede a tela de apagar enquanto a jam está aberta (fica lembrado no aparelho). O modo telão já segura a tela sozinho.
 - No celular, o YouTube/navegador costuma pausar o vídeo quando a tela bloqueia ou você sai da aba. **No Brave dá pra continuar tocando**: Configurações → Mídia → ligar "Áudio em segundo plano" (o TrueJam mostra essa dica uma vez quando percebe que o som parou). Se mesmo assim parar, o ▶ da tela de bloqueio volta o som só no seu aparelho, já no ponto da sala, e o ⏸ de lá não pausa a sala de ninguém quando o seu som já estava parado. Ao voltar pra aba, sincroniza na hora.
-- Todo mundo na sala controla tudo (menos pular, que é por votação). Não existe "dono" da sala.
+- Sem travas ligadas, todo mundo na sala controla tudo (menos pular, que é por votação). Quem tem a coroa 👑 pode travar no ⚙️.
+
+## Testes
+
+```bash
+npm test                  # tudo, uns 3 minutos
+node --test test/chat.test.js   # só um
+npm run test:youtube      # com o YouTube de verdade (precisa da chave no .env)
+```
+
+Cada arquivo em `test/` sobe o próprio servidor e abre um navegador de verdade (Chrome, Brave ou Edge; se não achar, diga onde está em `CHROME_PATH`). Várias pessoas entram na mesma sala e o teste confere o que cada uma vê: sincronia, fila, votações, senha, chat, jogo, celular, contraste das cores e queda do servidor.
+
+No `npm test` o YouTube é de mentira: um player falso no navegador e respostas prontas no servidor (`test/apoio/`). Por isso ele roda sem internet, sem chave e sem gastar cota, e também no GitHub a cada push. As imagens das telas ficam em `test/imagens/`.
 
 ## Estrutura
 
@@ -113,4 +127,6 @@ server.js          servidor Express + Socket.IO (salas, fila, sincronia, busca)
 public/index.html  páginas (inicial e sala)
 public/app.js      cliente: player do YouTube, sincronia, fila, chat
 public/style.css   visual
+public/fx.js       animações e efeitos
+test/              testes (test/apoio é a base deles)
 ```

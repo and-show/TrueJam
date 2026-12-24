@@ -1,0 +1,30 @@
+name: Testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # sem chave e sem internet: o YouTube dos testes é de mentira (test/apoio)
+      - run: npm test
+      - name: Guardar as imagens se algo falhar
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: imagens
+          path: test/imagens
+          retention-days: 7
