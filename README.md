@@ -2,7 +2,7 @@
 
 Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo, tipo uma Jam do Spotify.
 
-Visual em preto e vermelho, com brilho da capa da música atrás do vídeo (no PC) e equalizador animado na música que está tocando.
+Visual em preto e vermelho, com brilho da capa da música atrás do vídeo (no PC), equalizador animado na música que está tocando, fila que desliza quando muda, explosão de emojis nas reações e confete. As animações ficam em `public/fx.js` e no fim do `style.css`; quem liga "menos movimento" no aparelho vê tudo parado.
 
 - Salas com link de convite
 - Fila compartilhada: qualquer um adiciona, remove (com **Desfazer**), toca agora, põe para tocar a seguir ou **arrasta pela alça ⋮⋮** para mudar a ordem (funciona com o dedo no celular)

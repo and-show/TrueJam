@@ -102,6 +102,9 @@
   let lastDrift = null;
   // Celular: o relógio do player oscila mais e cada troca de velocidade/pulo pesa no vídeo,
   // então a correção é mais tolerante e muda de ideia com menos frequência.
+  // Animações (fx.js). Se o arquivo não carregar, tudo funciona igual, só sem enfeite.
+  const none = () => {};
+  const FX = window.FX || { list: (_box, render) => render(), tabs: none, burst: none, confetti: none, pop: none, range: none, swapText: (el, t) => { el.textContent = t; } };
   const MOBILE = matchMedia('(pointer: coarse)').matches;
   let rateSince = 0; // quando a velocidade mudou pela última vez
   let lastHardSeek = 0; // último pulo grande (para não ficar pulando em loop com internet ruim)
@@ -361,7 +364,9 @@
       : undefined;
     const password = joinPw || savedPw || undefined;
     const token = localStorage.getItem(tokKey()) || undefined;
-    const res = await emit('join', {
+    let before = 0;
+    const join = (data) => new Promise((done) => socket.emit('join', data, (r) => { before = stateCount; done(r); }));
+    const res = await join({
       roomId, name: myName, cid, avatar: profile.avatar, img: profile.img || undefined, autoImg: petAuto() || undefined, color: profile.color || undefined,
       restore, password, token, claim: localStorage.getItem(ownerKey()) === '1' || undefined,
     });
@@ -380,9 +385,12 @@
     sentStatus = null; // o servidor começa como "sync": manda o status real de novo
     els.messages.innerHTML = '';
     msgById.clear();
-    res.chat.forEach(addChat);
+    chatLive = false; // o histórico aparece pronto; só mensagem nova entra animada
+    res.chat.forEach((m) => addChat(m));
+    chatLive = true;
     await syncClock();
-    setState(res.state);
+    // se a sala mudou enquanto o relógio era acertado, o estado que veio na entrada já está velho
+    setState(stateCount === before ? res.state : state);
   }
 
   // ---------------------------------------------------------------------------
@@ -452,9 +460,10 @@
   // ---------------------------------------------------------------------------
   // Eventos da sala
   // ---------------------------------------------------------------------------
-  socket.on('state', setState);
+  let stateCount = 0;
+  socket.on('state', (s) => { stateCount++; setState(s); });
   socket.on('users', renderUsers);
-  socket.on('chat', addChat);
+  socket.on('chat', (m) => addChat(m));
   socket.on('react', showReaction);
   socket.on('notice', (msg) => toast(msg));
   socket.on('chatReact', ({ id, reacts }) => {
@@ -801,6 +810,8 @@
     const d = duration();
     const t = d ? Math.min(expectedPos(), d) : expectedPos();
     if (!seeking) els.seek.value = d ? (t / d) * 1000 : 0;
+    FX.range(els.seek);
+    FX.range(els.volume);
     els.curTime.textContent = fmt(seeking && d ? (els.seek.value / 1000) * d : t);
     els.durTime.textContent = fmt(d);
     renderSyncPill();
@@ -886,7 +897,7 @@
   async function search(q) {
     els.addBtn.disabled = true;
     els.results.hidden = false;
-    els.resultsList.innerHTML = '<div class="placeholder">Procurando…</div>';
+    els.resultsList.innerHTML = `<div class="placeholder">Procurando…</div>${'<div class="item skel" aria-hidden="true"><i></i><span><b></b><b></b></span></div>'.repeat(4)}`;
     try {
       const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
       const data = await r.json();
@@ -930,6 +941,7 @@
     const b = e.target.closest('[data-emoji]');
     if (!b) return;
     socket.emit('react', { emoji: b.dataset.emoji });
+    FX.burst(b, b.dataset.emoji);
     bumpStat('reacts');
   });
 
@@ -939,6 +951,8 @@
     const el = document.createElement('div');
     el.className = 'float';
     el.style.left = `${8 + Math.random() * 80}%`;
+    el.style.setProperty('--rot', `${Math.round((Math.random() - 0.5) * 50)}deg`);
+    if (emoji === '🎉') FX.confetti(layer);
     el.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 80)}px`);
     el.style.setProperty('--dy', `${-Math.round(layer.clientHeight * (0.55 + Math.random() * 0.3))}px`);
     const e = document.createElement('span');
@@ -957,7 +971,7 @@
     }
     el.append(e, n);
     layer.appendChild(el);
-    el.addEventListener('animationend', () => el.remove());
+    el.addEventListener('animationend', (ev) => { if (ev.target === el) el.remove(); }); // o emoji de dentro também tem animação
   }
 
   // ---------------------------------------------------------------------------
@@ -979,10 +993,10 @@
     els.emptyPlayer.hidden = Boolean(cur);
     if (cur) {
       const hide = mystery();
-      els.nowTitle.textContent = hide ? MYSTERY : cur.title;
-      els.nowSub.textContent = hide
+      FX.swapText(els.nowTitle, hide ? MYSTERY : cur.title);
+      FX.swapText(els.nowSub, hide
         ? `🎮 Rodada ${state.game.round} de ${state.game.total} · escreve o nome no chat`
-        : [cur.author, `adicionada por ${addedBy(cur)}`].filter(Boolean).join(' · ');
+        : [cur.author, `adicionada por ${addedBy(cur)}`].filter(Boolean).join(' · '), 70);
       baseTitle = hide ? '🎮 Adivinha a música — TrueJam' : `${state.playing ? '▶' : '❚❚'} ${cur.title} — TrueJam`;
     } else {
       els.nowTitle.textContent = 'Nada tocando';
@@ -994,6 +1008,7 @@
     const amb = cur && !mystery() ? `url("https://i.ytimg.com/vi/${cur.videoId}/hqdefault.jpg")` : '';
     if (els.ambient.dataset.bg !== amb) { els.ambient.dataset.bg = amb; els.ambient.style.backgroundImage = amb || 'none'; }
     els.ambient.classList.toggle('on', Boolean(cur));
+    document.body.classList.toggle('playing', Boolean(cur && state.playing));
     els.ambient.classList.toggle('paused', !state?.playing);
     els.eq.hidden = !cur;
     els.eq.classList.toggle('paused', !state?.playing);
@@ -1251,7 +1266,7 @@
     const on = isFav(cur.videoId);
     els.favBtn.setAttribute('aria-pressed', String(on));
     els.favBtn.title = on ? 'Tirar das minhas favoritas' : 'Salvar nas minhas favoritas';
-    els.favBtn.innerHTML = on ? ICONS.heartFill : ICONS.heart;
+    if (els.favBtn.dataset.on !== String(on)) { els.favBtn.dataset.on = String(on); els.favBtn.innerHTML = on ? ICONS.heartFill : ICONS.heart; }
   }
   els.favBtn.onclick = () => {
     const cur = state?.current;
@@ -1669,6 +1684,7 @@
   let drag = null;
   let queueRenderPending = false;
 
+  let queueHtml = '';
   function renderQueue() {
     if (drag) { queueRenderPending = true; return; } // não redesenha no meio de um arrasto
     queueRenderPending = false;
@@ -1677,7 +1693,7 @@
     els.queueCount.innerHTML = q.length ? `(${q.length}${total ? `<span class="tot"> · ${fmtTotal(total)}</span>` : ''})` : '';
     els.shuffleBtn.hidden = q.length < 2;
     els.tabQueueCount.textContent = q.length ? `(${q.length})` : '';
-    els.queue.innerHTML = q.length
+    const html = q.length
       ? q.map((it, i) => (state.game ? { ...it, title: MYSTERY, author: '', thumb: '/icons/icon-192.png', mystery: true } : it)).map((it, i) => `
         <div class="item${it.mystery ? ' mystery' : ''}" data-uid="${esc(it.uid)}">
           <span class="grip" data-grip title="Arraste para mudar a ordem">${ICONS.grip}</span>
@@ -1696,6 +1712,9 @@
       : `<div class="placeholder">${state?.radio
         ? '📻 Fila vazia. O rádio está ligado e escolhe as próximas sozinho.'
         : 'Fila vazia. Adiciona alguma coisa boa aí 👀'}</div>`;
+    if (html === queueHtml) return; // nada mudou: não interrompe animação nem hover
+    queueHtml = html;
+    FX.list(els.queue, () => { els.queue.innerHTML = html; }, { playing: state?.current?.uid, to: els.nowTitle });
   }
 
   els.queue.addEventListener('click', (e) => {
@@ -1727,6 +1746,7 @@
     e.preventDefault();
     const item = grip.closest('.item');
     const items = [...els.queue.querySelectorAll('.item')];
+    queueHtml = ''; // a ordem na tela vai mudar por fora do renderQueue
     drag = { item, uid: item.dataset.uid, from: items.indexOf(item), pointerId: e.pointerId, y: e.clientY, raf: 0 };
     item.classList.add('dragging');
     document.body.classList.add('is-dragging');
@@ -1784,6 +1804,7 @@
       els.history.hidden = queueView !== 'history';
       els.favs.hidden = queueView !== 'favs';
       els.pls.hidden = queueView !== 'pls';
+      FX.tabs();
     };
   });
 
@@ -1896,11 +1917,16 @@
     }
   });
 
+  const seenAt = new Map(); // id -> quando apareceu
   function renderUsers(list) {
+    const first = !seenAt.size;
+    for (const id of seenAt.keys()) if (!list.some((u) => u.id === id)) seenAt.delete(id);
+    list.forEach((u) => { if (!seenAt.has(u.id)) seenAt.set(u.id, first ? 0 : Date.now()); });
     users = list;
     renderRoom();
     els.users.innerHTML = users.slice(0, 8).map(avatar).join('') +
       `<span class="users-count">${users.length} ${users.length === 1 ? 'pessoa' : 'pessoas'} na jam</span>`;
+    [...els.users.querySelectorAll('.avatar')].forEach((el, i) => FX.pop(el, Date.now() - seenAt.get(users[i].id)));
     els.users.title = users.map((u) => `${u.name}: ${stOf(u)[1]}`).join('\n');
     if (!els.usersPop.hidden) renderUsersPop();
     renderTimeout();
@@ -1928,6 +1954,7 @@
         els.gameText.textContent = `🎮 Rodada ${g.round}/${g.total} · que música é essa? Chuta no chat!`;
       } else {
         const r = g.reveal || {};
+        if (r.winner) FX.confetti(els.reactLayer);
         els.gameText.textContent = r.winner ? `🎉 ${r.winner} acertou (+${r.pts})! Era “${r.title}”` : `⏰ Ninguém acertou! Era “${r.title}”`;
       }
       const medals = ['🥇', '🥈', '🥉'];
@@ -2291,6 +2318,7 @@
   // ---------------------------------------------------------------------------
   const isMobile = () => matchMedia('(max-width: 900px)').matches;
   let activeTab = 'queue';
+  let chatLive = true;
   let unread = 0;
   els.layout.dataset.tab = activeTab;
 
@@ -2298,6 +2326,7 @@
     activeTab = tab;
     els.layout.dataset.tab = tab;
     document.querySelectorAll('.mtab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    FX.tabs();
     if (tab === 'chat') {
       unread = 0;
       els.chatBadge.hidden = true;
@@ -2417,6 +2446,7 @@
   });
 
   function addChat(m) {
+    const mine = Boolean(me && m.name === me.name);
     const atBottom = els.messages.scrollHeight - els.messages.scrollTop - els.messages.clientHeight < 60;
     const div = document.createElement('div');
     const time = new Date(m.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -2427,7 +2457,7 @@
     } else {
       msgById.set(m.id, m);
       const forMe = mentionsMe(m);
-      div.className = `msg${forMe ? ' mention-me' : ''}`;
+      div.className = `msg${mine ? ' mine' : ''}${forMe ? ' mention-me' : ''}`;
       div.dataset.id = m.id;
       div.innerHTML =
         (m.reply ? `<div class="quote" data-jump="${esc(m.reply.id)}" title="Ver a mensagem original">↩ <b>${esc(m.reply.name)}</b> ${esc(m.reply.text)}</div>` : '') +
@@ -2453,6 +2483,7 @@
         if (document.hidden) { mentionUnread++; refreshTitle(); }
       }
     }
+    if (chatLive) div.classList.add('fresh');
     els.messages.appendChild(div);
     if (atBottom) els.messages.scrollTop = els.messages.scrollHeight;
     if (m.type === 'user' && isMobile() && activeTab !== 'chat' && Date.now() - m.ts < 5000) {
@@ -2542,7 +2573,7 @@
   els.imgBig.onerror = () => { closeImg(); toast('Essa foto não está mais disponível'); };
   const closeImg = () => {
     els.imgModal.hidden = true;
-    els.imgBig.removeAttribute('src');
+    setTimeout(() => { if (els.imgModal.hidden) els.imgBig.removeAttribute('src'); }, 300);
     if (photoFrom && !els.usersPop.hidden) els.usersPop.querySelector(`[data-photo][data-who="${CSS.escape(photoFrom)}"]`)?.focus();
     photoFrom = null;
   };

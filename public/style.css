@@ -49,19 +49,23 @@
   --off-text: #e9a5f5;
   --mute: #6d6563;
   --info: #79b8ed;
-  --radius: 16px;
+  --radius: 20px;
+  /* movimento: "out" pra entrar e sair, "spring" pra dar um pulinho */
+  --out: cubic-bezier(.22, 1, .36, 1);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+}
+
+@font-face { /* Outfit (SIL Open Font License, em fonts/OFL.txt), guardada aqui mesmo: nada vem de fora */
+  font-family: Outfit; src: url("/fonts/outfit.woff2") format("woff2"); font-weight: 100 900; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
 }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body {
   color: var(--text);
-  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background:
-    radial-gradient(1100px 620px at 0% -12%, rgb(var(--act-rgb) / .24) 0%, transparent 62%),
-    radial-gradient(900px 520px at 108% -4%, rgb(var(--act-rgb) / .12) 0%, transparent 58%),
-    var(--bg);
-  background-attachment: fixed;
+  font: 15px/1.45 Outfit, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
 }
 [hidden] { display: none !important; }
 /* granulado de filme bem sutil */
@@ -304,7 +308,7 @@ label[for="nameInput"] { margin-bottom: 6px; }
 }
 @keyframes pulse { 50% { transform: scale(1.05); } }
 
-.now { padding: 0 4px; }
+.now { padding: 0 4px; position: relative; z-index: 1; } /* na frente das sombras do vídeo e dos controles */
 .now-title { font-size: 19px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .controls {
@@ -584,7 +588,6 @@ body.has-mini .app { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
   .ambient { display: none; } /* no celular o vídeo já ocupa a largura e o desfoque pesa na bateria */
   /* No celular o vídeo do YouTube divide o processador com a página: nada de desfoque
      (principalmente da letra por cima do vídeo, que borrava cada quadro), granulado ou fundo fixo. */
-  body { background-attachment: scroll; }
   body::before { display: none; }
   .card, .mini, .modal { backdrop-filter: none; }
   .lyrics { backdrop-filter: none; background: rgb(15 8 8 / .93); }
@@ -962,3 +965,243 @@ body.lock-queue #queueOpts .chip, body.lock-queue [data-movenext] { opacity: .45
   .users-wrap { position: static; }
   .users-pop { left: 0; right: 0; top: 52px; width: auto; }
 }
+
+/* ===========================================================================
+   Movimento e efeitos (o resto está em fx.js).
+   Regra: animar só transform e opacity; nada de desfoque animado, que pesa com o vídeo.
+   =========================================================================== */
+::selection { background: var(--act); color: var(--on-accent); }
+* { scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
+:where(button, a, input[type="range"]):focus-visible { outline: 2px solid var(--act-hi); outline-offset: 2px; }
+
+/* ---------- fundo vivo: três manchas de luz passeando devagar ---------- */
+.aurora { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; }
+.aurora i { position: absolute; width: 90vmax; height: 90vmax; border-radius: 50%; }
+.aurora i:nth-child(1) { left: -38vmax; top: -48vmax; background: radial-gradient(closest-side, rgb(var(--act-rgb) / .34), transparent); animation: drift1 34s ease-in-out infinite alternate; }
+.aurora i:nth-child(2) { right: -42vmax; top: -34vmax; background: radial-gradient(closest-side, rgb(255 90 60 / .17), transparent); animation: drift2 42s ease-in-out infinite alternate; }
+.aurora i:nth-child(3) { left: 18vmax; bottom: -68vmax; background: radial-gradient(closest-side, rgb(190 20 90 / .22), transparent); animation: drift3 50s ease-in-out infinite alternate; }
+@keyframes drift1 { to { transform: translate(24vmax, 14vmax) scale(1.15); } }
+@keyframes drift2 { to { transform: translate(-22vmax, 20vmax) scale(.9); } }
+@keyframes drift3 { to { transform: translate(-26vmax, -14vmax) scale(1.2); } }
+
+/* ---------- disco de vinil ---------- */
+.vinyl {
+  display: block; border-radius: 50%; aspect-ratio: 1; position: relative;
+  background:
+    radial-gradient(circle, var(--bg) 0 3.5%, transparent 4%),
+    radial-gradient(circle, var(--act) 0 17%, #8d0a1b 18%, transparent 18.6%),
+    conic-gradient(from 200deg, transparent 0 20deg, rgb(255 255 255 / .13) 35deg, transparent 60deg, transparent 200deg, rgb(255 255 255 / .09) 220deg, transparent 245deg),
+    repeating-radial-gradient(circle, #0c0707 0 2px, #1b1313 2px 4px);
+  box-shadow: 0 24px 70px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .07);
+  animation: spin 7s linear infinite;
+}
+.empty-icon { width: clamp(84px, 24%, 150px); margin: 0 auto 16px; }
+
+/* ---------- tela inicial ---------- */
+.landing { position: relative; overflow: hidden; perspective: 1200px; }
+.landing .card {
+  position: relative; z-index: 1; border-radius: 28px; border-color: rgb(255 255 255 / .09);
+  background: rgb(30 22 22 / .95); backdrop-filter: none;
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .35s var(--out);
+  animation: cardIn .8s var(--out) backwards;
+}
+.landing .card::before { /* luz que segue o mouse */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), rgb(var(--act-rgb) / .16), transparent 70%);
+}
+.landing .card > * { position: relative; animation: riseIn .6s var(--out) backwards; }
+.landing .card > :nth-child(1) { animation-delay: .12s; }
+.landing .card > :nth-child(2) { animation-delay: .18s; }
+.landing .card > :nth-child(3) { animation-delay: .24s; }
+.landing .card > :nth-child(n + 4) { animation-delay: .3s; }
+.landing .logo { font-size: 56px; font-weight: 900; line-height: 1; letter-spacing: -2.5px; }
+.landing .tag { font-size: 16px; line-height: 1.4; margin-top: 10px; }
+.disc { position: absolute; left: 50%; top: 50%; width: min(760px, 150vw); transform: translate(-50%, -50%); opacity: .5; animation: fadeIn 1.6s ease-out backwards; }
+.disc .vinyl { animation-duration: 26s; }
+.crew i {
+  position: absolute; border-radius: 50%; background-size: cover; border: 3px solid rgb(255 255 255 / .85);
+  box-shadow: 0 18px 44px rgb(0 0 0 / .5);
+  animation: crewIn .7s calc(.5s + var(--i) * .09s) var(--spring) backwards, bob var(--d) ease-in-out infinite alternate;
+}
+@keyframes cardIn { from { opacity: 0; transform: translateY(34px) scale(.96); } }
+@keyframes riseIn { from { opacity: 0; transform: translateY(16px); } }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes crewIn { from { opacity: 0; scale: 0; } }
+@keyframes bob { from { transform: translate(-6px, -10px) rotate(-7deg); } to { transform: translate(8px, 14px) rotate(7deg); } }
+
+/* ---------- da tela inicial pra sala ---------- */
+.landing { transition: opacity .4s ease, transform .5s var(--out), display .5s allow-discrete; }
+.landing[hidden] { position: fixed; inset: 0; z-index: 30; opacity: 0; transform: scale(1.08); pointer-events: none; }
+.app .topbar { animation: dropIn .6s .05s var(--out) backwards; }
+.app .stage > * { animation: riseIn .6s var(--out) backwards; }
+.app .stage > :nth-child(2) { animation-delay: .08s; }
+.app .stage > :nth-child(3) { animation-delay: .14s; }
+.app .stage > :nth-child(4) { animation-delay: .2s; }
+.app .stage > :nth-child(n + 5) { animation-delay: .26s; }
+.app .chat { animation: slideIn .6s .1s var(--out) backwards; }
+@keyframes dropIn { from { opacity: 0; transform: translateY(-22px); } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(34px); } }
+
+/* ---------- painéis: borda de luz em cima ---------- */
+.panel, .controls, .roominfo, .landing .card { box-shadow: inset 0 1px 0 rgb(255 255 255 / .06), 0 14px 40px rgb(0 0 0 / .22); }
+.panel, .controls { border-color: rgb(255 255 255 / .07); }
+@media (min-width: 901px) { /* barra do topo de vidro, sempre à mão */
+  body:not(.tv) .topbar {
+    position: sticky; top: 10px; z-index: 14; padding: 8px 10px 8px 18px; border-radius: 999px;
+    background: linear-gradient(180deg, rgb(46 34 34 / .97), rgb(30 22 22 / .97)); /* sem desfoque: refazer o vidro a cada quadro do fundo pesa */
+    border: 1px solid rgb(255 255 255 / .08); box-shadow: inset 0 1px 0 rgb(255 255 255 / .07), 0 16px 40px rgb(0 0 0 / .35);
+  }
+  body:not(.tv) .chat { top: 82px; height: calc(100vh - 100px); }
+  body:not(.tv) .roominfo { background: rgb(255 255 255 / .05); box-shadow: none; border-color: transparent; }
+}
+
+/* ---------- vídeo: anel de luz girando enquanto toca ---------- */
+.ring { position: absolute; inset: -2px; z-index: 0; border-radius: calc(var(--radius) + 2px); overflow: hidden; opacity: 0; transition: opacity .8s ease; pointer-events: none; }
+.ring::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 130%; aspect-ratio: 1; margin: -65% 0 0 -65%;
+  background: conic-gradient(transparent 0 40deg, var(--act) 85deg, #ff8a90 105deg, transparent 150deg 220deg, #ff5a3c 265deg, var(--act) 285deg, transparent 330deg);
+  animation: spin 7s linear infinite; animation-play-state: paused;
+}
+body.playing .ring { opacity: 1; }
+body.playing .ring::before { animation-play-state: running; }
+.ambient { inset: -3% -3% -10%; }
+.ambient.on { opacity: .5; }
+@media (max-width: 900px) { /* no celular o processador fica pro vídeo */
+  .ring { display: none; }
+  body:has(#app:not([hidden])) .aurora i { animation-play-state: paused; }
+}
+
+/* ---------- botões ---------- */
+.btn, .icon-btn, .chip, .react-btn, .mtab, .open-room { position: relative; }
+.btn { border-radius: 14px; transition: background .2s, border-color .2s, filter .2s, transform .25s var(--spring), box-shadow .25s; }
+.btn:active, .chip:active { transform: scale(.95); }
+.btn.primary { box-shadow: 0 8px 26px rgb(var(--act-rgb) / .32), inset 0 1px 0 rgb(255 255 255 / .22); }
+.btn.primary::after { /* brilho que atravessa */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / .28) 50%, transparent 65%) no-repeat 0 0 / 100% 100%;
+}
+.fx-rip { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.fx-rip i { position: absolute; border-radius: 50%; background: #fff; }
+@media (hover: hover) {
+  .btn.primary:hover { transform: translateY(-2px); box-shadow: 0 14px 34px rgb(var(--act-rgb) / .45), inset 0 1px 0 rgb(255 255 255 / .22); }
+  .btn.primary:hover:active { transform: scale(.96); }
+  .btn.primary:hover::after { animation: sheen .8s var(--out); }
+  .icon-btn:not(.big):hover { transform: scale(1.1); }
+  .users .avatar:hover, .tv-users .avatar:hover { transform: translateY(-4px) scale(1.12); z-index: 1; }
+}
+@keyframes sheen { 0% { opacity: 1; clip-path: inset(0 100% 0 0 round 14px); } 60% { opacity: 1; } 100% { opacity: 0; clip-path: inset(0 0 0 0 round 14px); } }
+.icon-btn { transition: filter .15s, transform .25s var(--spring); }
+.users .avatar, .tv-users .avatar { transition: transform .3s var(--spring); }
+.chip { transition: background .2s, border-color .2s, color .2s, transform .25s var(--spring); }
+.react-btn { border-radius: 999px; border-color: rgb(255 255 255 / .07); transition: transform .3s var(--spring), border-color .2s, background .2s; }
+.react-btn:hover { transform: translateY(-5px) scale(1.18) rotate(-6deg); }
+.react-btn:active { transform: scale(.85); }
+#playBtn svg, #miniPlay svg, #favBtn svg { animation: iconIn .4s var(--spring); }
+@keyframes iconIn { from { transform: scale(.3) rotate(-50deg); opacity: 0; } }
+/* play: duas ondas saindo enquanto toca */
+.icon-btn.big::before, .icon-btn.big::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--act); opacity: 0; pointer-events: none; }
+body.playing .icon-btn.big::before { animation: halo 2.6s ease-out infinite; }
+body.playing .icon-btn.big::after { animation: halo 2.6s 1.3s ease-out infinite; }
+@keyframes halo { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(1.55); opacity: 0; } }
+
+/* ---------- barra da música e volume ---------- */
+input[type="range"] { -webkit-appearance: none; appearance: none; height: 22px; margin: 0; background: transparent; --p: 0%; }
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 99px; transition: height .2s var(--out);
+  background: linear-gradient(90deg, var(--act), #ff5a66) no-repeat 0 / var(--p) 100%, rgb(255 255 255 / .2);
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; border: 0;
+  background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / .5); transition: transform .25s var(--spring), margin .2s var(--out);
+}
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 99px; background: rgb(255 255 255 / .2); }
+input[type="range"]::-moz-range-progress { height: 6px; border-radius: 99px; background: var(--act); }
+input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; }
+@media (hover: hover) {
+  input[type="range"]::-webkit-slider-thumb { transform: scale(.7); }
+  input[type="range"]:hover::-webkit-slider-runnable-track { height: 10px; }
+  input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.15); margin-top: -3px; }
+}
+
+/* ---------- abas com pastilha que desliza ---------- */
+.seg, .mtabs { position: relative; }
+.seg { border-radius: 14px; }
+.seg-btn, .mtab { position: relative; z-index: 1; border-radius: 11px; transition: color .25s; }
+.glide {
+  position: absolute; left: 0; top: 0; z-index: 0; border-radius: 11px; pointer-events: none;
+  background: var(--sel-soft); box-shadow: inset 0 1px 0 rgb(255 255 255 / .1);
+  transition: transform .45s var(--out), width .45s var(--out), height .2s;
+}
+.has-glide .active { background: transparent !important; }
+#queue:not([hidden]), #history:not([hidden]), #favs:not([hidden]), #pls:not([hidden]) { animation: riseIn .4s var(--out); }
+
+/* ---------- itens da fila ---------- */
+.item { border-radius: 14px; transition: background .2s; }
+.item img { border-radius: 10px; transition: transform .35s var(--out), box-shadow .35s; }
+@media (hover: hover) {
+  .item:hover { background: rgb(255 255 255 / .06); }
+  .item:hover img { transform: scale(1.06); box-shadow: 0 8px 22px rgb(0 0 0 / .5); }
+  .item .actions .icon-btn { opacity: .75; }
+  .item:hover .actions .icon-btn { opacity: 1; }
+}
+.item.dragging { transform: scale(1.03) rotate(-.6deg); box-shadow: 0 22px 50px rgb(0 0 0 / .6), 0 0 0 1px rgb(var(--act-rgb) / .6); }
+.item.ghost { position: fixed; background: var(--panel2); }
+/* procurando: linhas brilhando no lugar dos resultados */
+.skel i { width: 84px; aspect-ratio: 16 / 9; border-radius: 10px; flex: none; }
+.skel span { flex: 1; }
+.skel b { display: block; height: 11px; border-radius: 6px; margin: 6px 0; width: 70%; }
+.skel b + b { width: 38%; }
+.skel i, .skel b { background: linear-gradient(90deg, var(--panel2) 30%, var(--line2) 50%, var(--panel2) 70%) 0 0 / 300% 100%; animation: shimmer 1.3s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* ---------- chat em balões ---------- */
+.msg[data-id] { margin: 0; padding: 7px 12px; width: fit-content; max-width: 100%; border-radius: 4px 16px 16px 16px; background: rgb(255 255 255 / .05); }
+.msg[data-id]:hover { background: rgb(255 255 255 / .08); }
+.msg.mine { align-self: flex-end; border-radius: 16px 4px 16px 16px; background: rgb(var(--sel-rgb) / .13); }
+.msg.mine:hover { background: rgb(var(--sel-rgb) / .18); }
+.msg.mention-me, .msg.mention-me:hover { background: rgb(var(--act-rgb) / .1); }
+.msg.system { text-align: center; font-size: 12px; font-style: normal; }
+.msg.fresh { animation: msgIn .45s var(--spring) backwards; transform-origin: 0 100%; }
+.msg.mine.fresh { transform-origin: 100% 100%; }
+@keyframes msgIn { from { opacity: 0; transform: translateY(16px) scale(.86); } }
+.mini-av { width: 20px; height: 20px; vertical-align: -5px; }
+.mtools { animation: popIn .18s var(--out); left: 0; right: auto; }
+.msg.mine .mtools { left: auto; right: 0; }
+.mreacts .mr { animation: badge .35s var(--spring); }
+.badge, .vote-badge { animation: badge .45s var(--spring); }
+@keyframes badge { from { transform: scale(.5); } }
+
+/* ---------- janelas, listas e avisos: abrem E fecham suave ---------- */
+.modal { background: rgb(6 2 2 / .66); backdrop-filter: blur(10px); transition: opacity .25s ease, display .25s allow-discrete; }
+.modal[hidden] { opacity: 0; pointer-events: none; }
+.sheet { border-radius: 26px; border-color: rgb(255 255 255 / .09); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08), 0 40px 100px rgb(0 0 0 / .6); animation: sheetIn .5s var(--out); transition: transform .25s ease; }
+.modal[hidden] .sheet { transform: translateY(26px) scale(.96); }
+@keyframes sheetIn { from { transform: translateY(60px) scale(.94); opacity: 0; } }
+.users-pop, .gift-pop, .mention-pop, .toast, .photo-card { transition: opacity .18s ease, transform .22s var(--out), display .22s allow-discrete; }
+.users-pop, .gift-pop { transform-origin: 90% 0; animation: popOpen .3s var(--out); border-radius: 20px; }
+.gift-pop { transform-origin: 90% 100%; }
+.users-pop[hidden], .gift-pop[hidden], .mention-pop[hidden], .photo-card[hidden] { opacity: 0; transform: scale(.94); pointer-events: none; }
+@keyframes popOpen { from { opacity: 0; transform: scale(.88) translateY(-8px); } }
+.toast { border-radius: 999px; padding: 12px 20px; background: rgb(39 31 31 / .96); border-color: rgb(255 255 255 / .12); animation: toastIn .5s var(--spring); }
+.toast[hidden] { opacity: 0; transform: translateX(-50%) translateY(16px) scale(.94); pointer-events: none; }
+@keyframes toastIn { from { opacity: 0; transform: translateX(-50%) translateY(30px) scale(.9); } }
+.kick-bar, .timeout-bar, .game-bar, .add-error, .results, .reply-bar { animation: dropIn .45s var(--out); }
+@media (max-width: 900px) { .modal { backdrop-filter: none; background: rgb(6 2 2 / .8); } }
+
+/* ---------- reações, sincronia e confete ---------- */
+.float .e { font-size: 46px; animation: wiggle .7s ease-in-out infinite alternate; }
+@keyframes wiggle { from { transform: rotate(calc(var(--rot, 10deg) * -1)); } to { transform: rotate(var(--rot, 10deg)); } }
+.sync-pill i { position: relative; }
+.sync-pill[data-s="ok"] i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--ok); animation: ping 1s ease-out 2 backwards; opacity: 0; }
+@keyframes ping { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(3.4); } }
+.fx-sky { position: fixed; inset: 0; z-index: 40; pointer-events: none; overflow: hidden; }
+.fx-bit { position: absolute; font-size: 24px; line-height: 1; }
+.fx-paper { position: absolute; width: 9px; height: 14px; border-radius: 2px; }
+
+/* ---------- quem pede menos movimento no aparelho vê tudo parado ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  .float { animation: calmFloat 1.8s ease-out forwards !important; }
+  .spinner { animation: spin 1.2s linear infinite !important; } /* esse diz que está carregando */
+}
+@keyframes calmFloat { 0% { opacity: 0; } 15%, 75% { opacity: 1; transform: translateY(-40px); } 100% { opacity: 0; transform: translateY(-40px); } }

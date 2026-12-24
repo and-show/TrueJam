@@ -13,12 +13,15 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="TrueJam">
+  <link rel="preload" href="/fonts/outfit.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 
   <!-- Tela inicial -->
   <div id="landing" class="landing">
+    <div class="disc" aria-hidden="true"><i class="vinyl"></i></div>
     <div class="card">
       <h1 class="logo">True<span>Jam</span></h1>
       <p class="tag">Ouça músicas do YouTube com seus amigos, todo mundo no mesmo segundo.</p>
@@ -94,12 +97,13 @@
       <main class="stage">
         <div class="player-zone">
         <div id="ambient" class="ambient" aria-hidden="true"></div>
+        <div class="ring" aria-hidden="true"></div>
         <div class="player-wrap">
           <div id="player"></div>
           <div class="shield"></div>
           <div id="emptyPlayer" class="empty">
             <div>
-              <div class="empty-icon">🎶</div>
+              <div class="empty-icon" aria-hidden="true"><i class="vinyl"></i></div>
               <p>Nada tocando ainda.<br>Pesquise uma música ou cole um link (de vídeo ou playlist) aí embaixo!</p>
             </div>
           </div>
@@ -400,6 +404,7 @@
   <div id="toast" class="toast" hidden></div>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="/fx.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
