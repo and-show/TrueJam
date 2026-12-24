@@ -30,7 +30,7 @@
     lastRoomBtn: $('#lastRoomBtn'), lastRoomCode: $('#lastRoomCode'),
     installBtn: $('#installBtn'), installTop: $('#installTop'), iosModal: $('#iosModal'), iosClose: $('#iosClose'),
     landingAvatar: $('#landingAvatar'), profileModal: $('#profileModal'), profilePreview: $('#profilePreview'),
-    profileName: $('#profileName'), emojiGrid: $('#emojiGrid'), colorGrid: $('#colorGrid'),
+    profileName: $('#profileName'), petGrid: $('#petGrid'), emojiGrid: $('#emojiGrid'), colorGrid: $('#colorGrid'),
     profileCancel: $('#profileCancel'), profileSave: $('#profileSave'),
     photoPick: $('#photoPick'), photoRemove: $('#photoRemove'), photoInput: $('#photoInput'),
     profileNameRow: $('#profileNameRow'), profileNameInput: $('#profileNameInput'),
@@ -169,8 +169,21 @@
   const OLD_COLORS = ['#b9cb63', '#ff8f45', '#e9d8a6', '#7fb8a4', '#f2c94c', '#e0785a', '#a3b8e0', '#d6a2c9', '#9fd3c7', '#f4a261']; // paleta antiga: quem já tinha cor fica com a equivalente
   if (OLD_COLORS.includes(localStorage.getItem('tj:color'))) localStorage.setItem('tj:color', AVATAR_COLORS[OLD_COLORS.indexOf(localStorage.getItem('tj:color'))]);
   let profile = { avatar: localStorage.getItem('tj:avatar') || '', color: localStorage.getItem('tj:color') || '', img: localStorage.getItem('tj:avatarImg') || '' };
-  if (!/^data:image\/(png|jpeg|webp);base64,/.test(profile.img)) profile.img = '';
+  // 🦔 Ouriços: o avatar de quem não escolheu foto nem emoji (igual no servidor)
+  const PETS = [['sonic', 'Sonic'], ['tails', 'Tails'], ['knuckles', 'Knuckles'], ['amy', 'Amy'], ['shadow', 'Shadow'], ['silver', 'Silver'], ['blaze', 'Blaze'],
+    ['rouge', 'Rouge'], ['cream', 'Cream'], ['jet', 'Jet'], ['metal', 'Metal Sonic'], ['super-sonic', 'Super Sonic'], ['super-shadow', 'Super Shadow']]
+    .map(([id, name]) => ({ name, img: `/ouricos/${id}.webp` }));
+  const isPet = (img) => PETS.some((p) => p.img === img);
+  const randomPet = () => PETS[Math.floor(Math.random() * PETS.length)].img;
+  if (!/^data:image\/(png|jpeg|webp);base64,/.test(profile.img) && !isPet(profile.img)) profile.img = '';
   if (!AVATARS.includes(profile.avatar)) profile.avatar = '';
+  // sorteado (não escolhido): se alguém na sala já tiver o mesmo, o servidor dá outro
+  function setAutoPet(img) {
+    profile.img = img;
+    try { localStorage.setItem('tj:avatarImg', img); localStorage.setItem('tj:petAuto', '1'); } catch { /* sem espaço: sorteia de novo na próxima */ }
+  }
+  const petAuto = () => localStorage.getItem('tj:petAuto') === '1' && isPet(profile.img);
+  if (!profile.img && !profile.avatar) setAutoPet(randomPet());
   if (!AVATAR_COLORS.includes(profile.color)) profile.color = '';
   const initials = (name) => (name || '').trim().slice(0, 2).toUpperCase() || '?';
   let cid = localStorage.getItem('tj:cid');
@@ -349,7 +362,7 @@
     const password = joinPw || savedPw || undefined;
     const token = localStorage.getItem(tokKey()) || undefined;
     const res = await emit('join', {
-      roomId, name: myName, cid, avatar: profile.avatar, img: profile.img || undefined, color: profile.color || undefined,
+      roomId, name: myName, cid, avatar: profile.avatar, img: profile.img || undefined, autoImg: petAuto() || undefined, color: profile.color || undefined,
       restore, password, token, claim: localStorage.getItem(ownerKey()) === '1' || undefined,
     });
     if (res?.needPassword) {
@@ -363,6 +376,7 @@
     els.pwModal.hidden = true;
     noteJam();
     me = res.me;
+    if (petAuto() && isPet(me.avatarImg) && me.avatarImg !== profile.img) { setAutoPet(me.avatarImg); paintLanding(); }
     sentStatus = null; // o servidor começa como "sync": manda o status real de novo
     els.messages.innerHTML = '';
     msgById.clear();
@@ -938,6 +952,7 @@
       const ph = document.createElement('span');
       ph.className = 'mini-av';
       ph.style.backgroundImage = `url("${avatarImg}")`;
+      ph.style.backgroundColor = color;
       n.prepend(ph);
     }
     el.append(e, n);
@@ -1808,7 +1823,8 @@
   const stOf = (u) => STATUS[u.status] || STATUS.sync;
   const timedOut = (u) => (u.timeoutUntil || 0) > serverNow();
   // data-photo/data-who: é o que a foto ampliada usa. "view" = na lista de pessoas, dá pra abrir pelo teclado também
-  const photoAttrs = (img, name) => ` data-photo="${esc(img)}" data-who="${esc(name)}"`;
+  const bigPhoto = (img) => (isPet(img) ? img.replace('.webp', '-g.webp') : img); // ouriço: no avatar vai o rosto, ampliado vai o desenho inteiro
+  const photoAttrs = (img, name) => ` data-photo="${esc(bigPhoto(img))}" data-who="${esc(name)}"`;
   const avatar = (u, view) =>
     `<div class="avatar${me && u.id === me.id ? ' me' : ''}${u.avatar && !u.avatarImg ? ' emo' : ''}${u.avatarImg ? ' has-img' : ''}${timedOut(u) ? ' to' : ''}"${u.avatarImg ? photoAttrs(u.avatarImg, u.name) + ' title=""' : ''}${u.avatarImg && view === true ? ` role="button" tabindex="0" aria-label="Ver a foto de ${esc(u.name)}"` : ''} style="background-color:${esc(u.color)}${u.avatarImg ? `;background-image:url('${esc(u.avatarImg)}')` : ''}">${esc(u.avatarImg ? initials(u.name) : u.avatar || initials(u.name))}<i class="dot" data-s="${stOf(u)[0]}"></i></div>`;
 
@@ -2168,14 +2184,19 @@
   function renderPicker() {
     const name = profileName();
     els.profileName.textContent = name ? `Assim a galera vai te ver, ${name}` : 'Assim a galera vai te ver na jam';
+    els.petGrid.style.setProperty('--pet-bg', draft.color || 'var(--line2)');
+    if (!els.petGrid.childElementCount) {
+      els.petGrid.innerHTML = PETS.map((p) => `<button type="button" data-pet="${p.img}" style="background-image:url('${p.img}')" title="${p.name}" aria-label="${p.name}"></button>`).join('');
+    }
+    els.petGrid.querySelectorAll('[data-pet]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pet === draft.img)));
     els.emojiGrid.innerHTML =
-      `<button type="button" class="none" data-emo="" aria-pressed="${!draft.avatar}" title="Sem emoji: mostra suas iniciais">${esc(initials(name))}</button>` +
-      AVATARS.map((e) => `<button type="button" data-emo="${e}" aria-pressed="${draft.avatar === e}">${e}</button>`).join('');
+      AVATARS.map((e) => `<button type="button" data-emo="${e}" aria-pressed="${!draft.img && draft.avatar === e}">${e}</button>`).join('');
     els.colorGrid.innerHTML = AVATAR_COLORS.map((c) =>
       `<button type="button" data-color="${c}" style="background:${c}" aria-pressed="${draft.color === c}" aria-label="Cor ${c}"></button>`).join('');
     paintAvatar(els.profilePreview, draft.avatar, draft.color, name, draft.img);
-    els.photoRemove.hidden = !draft.img;
-    els.photoPick.textContent = draft.img ? '📷 Trocar foto' : '📷 Escolher foto';
+    const ownPhoto = Boolean(draft.img) && !isPet(draft.img);
+    els.photoRemove.hidden = !ownPhoto;
+    els.photoPick.textContent = ownPhoto ? '📷 Trocar foto' : '📷 Escolher foto';
     els.emojiGrid.classList.toggle('dim', Boolean(draft.img));
   }
 
@@ -2217,7 +2238,14 @@
       toast('Não consegui abrir essa imagem. Tenta outra (JPG ou PNG).');
     }
   });
-  els.photoRemove.onclick = () => { draft.img = ''; renderPicker(); };
+  els.photoRemove.onclick = () => { draft.img = draft.avatar ? '' : randomPet(); renderPicker(); };
+  els.petGrid.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pet]');
+    if (!b) return;
+    draft.img = b.dataset.pet;
+    draft.avatar = '';
+    renderPicker();
+  });
 
   els.emojiGrid.addEventListener('click', (e) => {
     const b = e.target.closest('[data-emo]');
@@ -2237,6 +2265,7 @@
     if (newName === '') { els.profileNameInput.focus(); return toast('O nome não pode ficar vazio'); }
     profile = { avatar: draft.avatar, color: draft.color || '', img: draft.img || '' };
     localStorage.setItem('tj:avatar', profile.avatar);
+    localStorage.removeItem('tj:petAuto'); // agora foi escolhido: ninguém troca
     localStorage.setItem('tj:color', profile.color);
     try { localStorage.setItem('tj:avatarImg', profile.img); } catch { toast('Não deu pra guardar a foto neste aparelho'); }
     closeProfile();
@@ -2402,7 +2431,7 @@
       div.dataset.id = m.id;
       div.innerHTML =
         (m.reply ? `<div class="quote" data-jump="${esc(m.reply.id)}" title="Ver a mensagem original">↩ <b>${esc(m.reply.name)}</b> ${esc(m.reply.text)}</div>` : '') +
-        `<span class="who"${m.avatarImg ? photoAttrs(m.avatarImg, m.name) : ''} style="color:${esc(m.color)}">${m.avatarImg ? `<span class="mini-av" style="background-image:url('${esc(m.avatarImg)}')"></span>` : m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>` +
+        `<span class="who"${m.avatarImg ? photoAttrs(m.avatarImg, m.name) : ''} style="color:${esc(m.color)}">${m.avatarImg ? `<span class="mini-av" style="background-color:${esc(m.color)};background-image:url('${esc(m.avatarImg)}')"></span>` : m.avatar ? `<span class="em">${esc(m.avatar)}</span>` : ''}${esc(m.name)}</span>` +
         `<span class="txt">${withMentions(m.text || '')}</span><span class="at">${time}</span>` +
         (m.img ? `<button type="button" class="chat-img" data-img="${esc(m.img)}" title="Ver maior"><img src="${esc(m.img)}" alt="Foto de ${esc(m.name)}"></button>` : '') +
         '<div class="mreacts" hidden></div>' +

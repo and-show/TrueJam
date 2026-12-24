@@ -206,6 +206,7 @@ function renderIndex(req, roomId) {
 
 app.get('/', (req, res) => res.type('html').send(renderIndex(req)));
 app.get('/room/:id', (req, res) => res.type('html').send(renderIndex(req, String(req.params.id).toLowerCase())));
+app.use('/ouricos', express.static(path.join(PUBLIC_DIR, 'ouricos'), { maxAge: '7d', index: false }));
 app.use(express.static(PUBLIC_DIR, { index: false }));
 app.get('/api/config', (_req, res) => res.json({ search: Boolean(YT_KEY) }));
 
@@ -1069,6 +1070,17 @@ function storeAvatar(dataUrl) {
   return `/api/avatar/${id}.${t[1]}`;
 }
 
+// 🦔 Ouriços: o avatar de quem não escolheu foto nem emoji (igual no app.js). O arquivo "-g" é o desenho inteiro.
+const PETS = ['sonic', 'tails', 'knuckles', 'amy', 'shadow', 'silver', 'blaze', 'rouge', 'cream', 'jet', 'metal', 'super-sonic', 'super-shadow'].map((n) => `/ouricos/${n}.webp`);
+const cleanImg = (img) => (PETS.includes(img) ? img : storeAvatar(img));
+const petTaken = (room, key, img) => [...room.users.values()].some((u) => u.key !== key && u.avatarImg === img);
+// Um que ninguém na sala esteja usando; sai sempre o mesmo pra mesma pessoa, se estiver livre
+function pickPet(room, key) {
+  const start = crypto.createHash('sha256').update(key).digest()[0] % PETS.length;
+  const order = PETS.map((_, i) => PETS[(start + i) % PETS.length]);
+  return order.find((p) => !petTaken(room, key, p)) || order[0];
+}
+
 // 📷 Fotos e GIFs do chat: só na memória, com teto total (as mais antigas saem primeiro).
 // Quem está na sala pede um "ticket" de uso único pelo socket e manda o arquivo por HTTP,
 // pra um upload grande não atrasar as mensagens de sincronia.
@@ -1194,13 +1206,17 @@ io.on('connection', (socket) => {
     if (!room.current && !room.queue.length && data.restore && restoreRoom(room, data.restore)) {
       log(`[sala ${roomId}] restaurada depois de reinício (${room.queue.length + (room.current ? 1 : 0)} músicas)`);
     }
+    const emoji = cleanAvatar(data.avatar);
+    let photo = cleanImg(data.img);
+    // sem foto nem emoji, ou com um ouriço sorteado que outra pessoa já está usando: ganha um livre
+    if ((!photo && !emoji) || (data.autoImg === true && PETS.includes(photo) && petTaken(room, key, photo))) photo = pickPet(room, key);
     user = {
       id: socket.id,
       name: [RADIO_NAME, ''].includes(clean(data.name, 24)) ? 'Anônimo' : clean(data.name, 24),
       key,
       joinedAt: Date.now(),
-      avatar: cleanAvatar(data.avatar),
-      avatarImg: storeAvatar(data.img),
+      avatar: emoji,
+      avatarImg: photo,
       color: cleanColor(data.color) || pickColor(room),
       status: 'sync',
     };
@@ -1561,10 +1577,10 @@ io.on('connection', (socket) => {
     let newImg = user.avatarImg;
     if (img === '' || img === null) newImg = '';
     else if (img !== undefined) {
-      newImg = storeAvatar(img);
+      newImg = cleanImg(img);
       if (!newImg) return reply(cb, { error: 'Essa imagem não deu. Tenta uma foto JPG ou PNG.' });
     }
-    user.avatarImg = newImg;
+    user.avatarImg = newImg || (cleanAvatar(avatar) ? '' : pickPet(room, user.key));
     // Trocar o nick sem sair da sala (o nome some de "undefined" = não mexe)
     if (name !== undefined) {
       const nn = clean(name, 24);
